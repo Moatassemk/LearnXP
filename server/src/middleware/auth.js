@@ -1,0 +1,38 @@
+import { config } from '../config.js';
+import { readSession } from '../lib/tokens.js';
+import { forbidden, unauthorized } from '../lib/errors.js';
+import { User } from '../models/User.js';
+
+// The cookie is the only thing trusted for identity; the role always comes from the database record,
+// so a tampered client cannot promote itself.
+export async function requireAuth(req, _res, next) {
+  try {
+    const token = req.cookies?.[config.sessionCookie];
+    if (!token) throw unauthorized();
+    const session = readSession(token);
+    if (!session) throw unauthorized('Your session has expired. Please sign in again.');
+    const user = await User.findById(session.userId);
+    if (!user) throw unauthorized('Your session has expired. Please sign in again.');
+    req.user = user;
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+export function requireInstructor(req, _res, next) {
+  if (req.user?.role !== 'instructor') return next(forbidden('Only teacher accounts can manage courses.'));
+  next();
+}
+
+// Belt and braces against cross-site requests: browsers send Origin on non-GET requests, so if one is present
+// it must be one of ours. Same-origin requests from the built app are always allowed.
+export function originGuard(req, _res, next) {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  const host = req.headers.host;
+  const sameOrigin = origin === `http://${host}` || origin === `https://${host}`;
+  if (sameOrigin || config.clientOrigins.includes(origin)) return next();
+  next(forbidden('Requests from this origin are not allowed.'));
+}

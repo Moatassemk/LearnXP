@@ -1,0 +1,36 @@
+{
+  "name": "learnxp",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "api": "npm --prefix server run dev",
+    "seed": "npm --prefix server run seed",
+    "start": "npm --prefix server start",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:api": "npm --prefix server test",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "lucide-react": "^0.468.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.3.5"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "jsdom": "^31.0.0",
+    "vitest": "^5.1.0"
+  }
+}
