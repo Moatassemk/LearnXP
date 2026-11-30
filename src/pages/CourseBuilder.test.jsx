@@ -21,7 +21,7 @@ const apiCourse = (overrides = {}) => ({
   description: 'A published course with real content in it.',
   objectives: ['One', 'Two'],
   tags: ['demo'],
-  settings: { passPercent: 60, shuffleQuiz: false },
+  settings: { passPercent: 60, shuffleQuiz: false, quizTimer: false },
   lessons: [{ id: 'lesson-a', title: 'First', minutes: 5, lead: 'lead', sections: [{ heading: 'Overview', text: 'body' }], code: '', lang: 'JS', key: 'remember' }],
   quiz: [
     { question: 'Q1?', options: ['a', 'b', 'c', 'd'], correct: 1, explanation: 'because', topic: 'Basics' },
@@ -164,11 +164,45 @@ describe('CourseBuilder studio', () => {
     expect(push).toHaveBeenCalled();
   }, 20000);
 
+  it('saves the timed-attempts toggle with the course', async () => {
+    const { onSaved } = setup();
+    type(screen.getByLabelText('Title'), 'Timed course');
+    step('Assessment');
+    const toggle = screen.getByLabelText(/Require timed attempts/);
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(true);
+
+    await waitFor(() => expect(onSaved.mock.calls.at(-1)?.[0].settings.quizTimer).toBe(true), { timeout: 5000 });
+    expect(fakeState.courses[0].settings.quizTimer).toBe(true);
+  }, 15000);
+
   it('autosaves a few moments after you stop typing', async () => {
     const { onSaved } = setup();
     type(screen.getByLabelText('Title'), 'Autosaved course');
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1), { timeout: 5000 });
     expect(fakeState.courses[0].title).toBe('Autosaved course');
+  }, 15000);
+
+  it('imports a course file and clears the previous import error', async () => {
+    setup();
+    step('Review');
+    const fileInput = document.querySelector('input[type="file"]');
+    const upload = (name, text) => fireEvent.change(fileInput, { target: { files: [new File([text], name, { type: 'application/json' })] } });
+
+    upload('bad.json', 'not json');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/not valid JSON/i);
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    upload('course.json', JSON.stringify({
+      format: 'LearnXP-course', version: 1, course: {
+        title: 'Imported course', category: 'Programming', level: 'Beginner', color: 'purple', description: '', objectives: [], tags: [],
+        settings: { passPercent: 60 }, lessons: [{ title: 'Imported lesson', minutes: 5, sections: [{ heading: 'Overview', text: '' }], media: [] }], quiz: [],
+      },
+    }));
+
+    await waitFor(() => expect(screen.getByLabelText('Title').value).toBe('Imported course'));
+    expect(screen.queryByRole('alert')).toBeNull();
   }, 15000);
 
   it('keeps the course on the server when saving twice', async () => {

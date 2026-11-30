@@ -35,7 +35,11 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
       method,
       credentials: 'include',
       signal,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      // The API records activity days in the learner's own timezone, so every request carries the browser's offset.
+      headers: {
+        'X-Timezone-Offset': String(new Date().getTimezoneOffset()),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (error) {

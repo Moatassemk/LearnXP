@@ -1,0 +1,13 @@
+{
+  "name": "LearnXP — gamified learning",
+  "short_name": "LearnXP",
+  "description": "Courses, lessons, quizzes, XP and achievements.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f8fc",
+  "theme_color": "#6c5ce7",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

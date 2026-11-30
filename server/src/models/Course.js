@@ -10,6 +10,12 @@ const sectionSchema = new mongoose.Schema({
   text: { type: String, maxlength: 4000, default: '' },
 }, { _id: false });
 
+const mediaSchema = new mongoose.Schema({
+  type: { type: String, enum: ['image', 'video', 'link'], default: 'link' },
+  url: { type: String, trim: true, maxlength: 500, default: '' },
+  title: { type: String, trim: true, maxlength: 120, default: '' },
+}, { _id: false });
+
 const lessonSchema = new mongoose.Schema({
   title: { type: String, trim: true, maxlength: 80, default: '' },
   minutes: { type: Number, min: 1, max: 120, default: 5 },
@@ -18,6 +24,7 @@ const lessonSchema = new mongoose.Schema({
   code: { type: String, maxlength: 6000, default: '' },
   lang: { type: String, trim: true, maxlength: 12, default: 'CODE' },
   key: { type: String, maxlength: 300, default: '' },
+  media: { type: [mediaSchema], default: [] },
 });
 
 const questionSchema = new mongoose.Schema({
@@ -46,6 +53,8 @@ const courseSchema = new mongoose.Schema({
   settings: {
     passPercent: { type: Number, min: 50, max: 100, default: 60 },
     shuffleQuiz: { type: Boolean, default: false },
+    // The course decides whether attempts are timed; the API uses this when issuing a deadline.
+    quizTimer: { type: Boolean, default: false },
   },
   lessons: { type: [lessonSchema], default: [] },
   quiz: { type: [questionSchema], default: [] },

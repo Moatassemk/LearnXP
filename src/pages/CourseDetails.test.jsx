@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CourseDetails } from './CourseDetails.jsx';
 import { courses } from '../data/learningData.js';
 import { createEmptyProgress } from '../state/progressShape.js';
+import { QUIZ_SECONDS } from '../utils/quizTiming.js';
 import { fakeState, signInFake } from '../test/fakeApi.js';
 
 const course = courses[0];
@@ -56,6 +57,19 @@ describe('course reviews', () => {
 
     render(<CourseDetails course={course} progress={{ ...started(), savedCourses: [course.id] }} go={() => {}} startLearning={() => {}} onToggleSave={onToggleSave}/>);
     expect(await screen.findByRole('button', { name: /^Saved$/ })).toBeTruthy();
+  });
+
+  it('warns learners when the final quiz is timed', () => {
+    const timed = { ...course, settings: { passPercent: 60, shuffleQuiz: false, quizTimer: true } };
+    render(<CourseDetails course={timed} progress={started()} go={() => {}} startLearning={() => {}}/>);
+    const notice = screen.getByRole('note').textContent;
+    expect(notice).toMatch(/Timed final quiz/);
+    expect(notice).toContain(`${QUIZ_SECONDS} seconds per question`);
+    expect(notice).not.toMatch(/60 seconds/);
+    cleanup();
+
+    show(started());
+    expect(screen.queryByRole('note')).toBeNull();
   });
 
   it('hides the form until the learner starts the course', async () => {

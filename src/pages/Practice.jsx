@@ -2,19 +2,23 @@ import React, { useState } from 'react';
 import { ArrowRight, Check, RotateCcw, Sparkles, X, Zap } from 'lucide-react';
 import { Progress } from '../components/Common.jsx';
 import { getContent } from '../data/courseContent.js';
-import { checkQuizAnswer } from '../services/coursesApi.js';
+import { reviewQuizAnswer } from '../services/coursesApi.js';
 
 // The questions the learner got wrong on their last attempt, in the same order the quiz asked them. The answer key
 // still never reaches the browser: each check asks the API, which is also why practice cannot award itself XP.
-export function practiceQuestions(course, progress) {
+// Missed questions, weakest topic first. The mastery scores come from the server, so practice follows the same
+// picture of the learner the dashboard shows.
+export function practiceQuestions(course, progress, mastery = {}) {
   const answers = progress.lastAnswers?.[course.quizId] || [];
+  const scoreOf = (topic) => (Number.isFinite(mastery?.[topic]?.score) ? mastery[topic].score : 0.5);
   return getContent(course).quiz
     .map((question, index) => ({ ...question, id: question.id || `${course.id}-q${index + 1}`, wasWrong: answers[index] === false }))
-    .filter(question => question.wasWrong);
+    .filter(question => question.wasWrong)
+    .sort((a, b) => scoreOf(a.topic) - scoreOf(b.topic));
 }
 
 export function Practice({ course, progress, go }) {
-  const missed = practiceQuestions(course, progress);
+  const missed = practiceQuestions(course, progress, progress.topicMastery);
   const attempted = (progress.lastAnswers?.[course.quizId] || []).length > 0;
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState(-1);
@@ -39,15 +43,17 @@ export function Practice({ course, progress, go }) {
   </div></div>;
 
   const current = missed[index];
+  // Empty options are dropped from view, so the display position and the stored option index can differ.
   const toServerIndex = (choice) => (Number.isInteger(choice) && choice >= 0 ? (current.optionIndexes?.[choice] ?? choice) : null);
+  const toDisplayIndex = (serverIndex) => (current.optionIndexes ? current.optionIndexes.indexOf(serverIndex) : serverIndex);
 
   const check = async () => {
     if (selected < 0 || busy) return;
     setBusy(true);
     setError('');
     try {
-      const result = await checkQuizAnswer(course.id, current.id, toServerIndex(selected));
-      setFeedback({ correct: Boolean(result.correct), correctIndex: result.correctIndex, explanation: result.explanation || '' });
+      const result = await reviewQuizAnswer(course.id, current.id, toServerIndex(selected));
+      setFeedback({ correct: Boolean(result.correct), correctIndex: toDisplayIndex(result.correctIndex), explanation: result.explanation || '' });
       if (result.correct) setRightFirstTime(value => value + 1);
     } catch (failure) {
       setError(failure?.message || 'Could not check that answer. Check your connection and try again.');

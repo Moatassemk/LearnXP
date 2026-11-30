@@ -9,7 +9,8 @@ export const LIMITS = { title: 80, description: 800, lessons: 30, questions: 30,
 export const RESERVED_LESSON = 'Final Quiz';
 
 export const emptySection = () => ({ heading: 'Overview', text: '' });
-export const emptyLesson = () => ({ title: '', minutes: 5, lead: '', sections: [emptySection()], code: '', lang: 'CODE', key: '' });
+export const emptyLesson = () => ({ title: '', minutes: 5, lead: '', sections: [emptySection()], code: '', lang: 'CODE', key: '', media: [] });
+export const emptyMedia = () => ({ type: 'link', url: '', title: '' });
 export const emptyQuestion = () => ({ question: '', options: ['', '', '', ''], correct: 0, explanation: '', topic: '' });
 
 export function emptyDraft(user) {
@@ -24,7 +25,7 @@ export function emptyDraft(user) {
     description: '',
     objectives: [],
     tags: [],
-    settings: { passPercent: 60, shuffleQuiz: false },
+    settings: { passPercent: 60, shuffleQuiz: false, quizTimer: false },
     lessons: [emptyLesson()],
     quiz: [emptyQuestion(), emptyQuestion(), emptyQuestion()],
     instructorId: user?.id || null,
@@ -47,7 +48,7 @@ export function draftFromCourse(course) {
     description: course.description || '',
     objectives: [...(course.objectives || [])],
     tags: [...(course.tags || [])],
-    settings: { passPercent: course.settings?.passPercent ?? 60, shuffleQuiz: Boolean(course.settings?.shuffleQuiz) },
+    settings: { passPercent: course.settings?.passPercent ?? 60, shuffleQuiz: Boolean(course.settings?.shuffleQuiz), quizTimer: Boolean(course.settings?.quizTimer) },
     lessons: (course.lessons || []).map(lesson => ({
       id: lesson.id,
       title: lesson.title || '',
@@ -57,6 +58,7 @@ export function draftFromCourse(course) {
       code: lesson.code || '',
       lang: lesson.lang || 'CODE',
       key: lesson.key || '',
+      media: (lesson.media || []).map(item => ({ type: item.type || 'link', url: item.url || '', title: item.title || '' })),
     })),
     quiz: (course.quiz || []).map(question => ({
       // Kept so the server can grade this question; never sent back in the save payload.
@@ -85,7 +87,7 @@ export const payloadFromDraft = (draft) => ({
   objectives: draft.objectives,
   tags: draft.tags,
   settings: draft.settings,
-  lessons: draft.lessons.map(({ id, title, minutes, lead, sections, code, lang, key }) => ({
+  lessons: draft.lessons.map(({ id, title, minutes, lead, sections, code, lang, key, media }) => ({
     ...(id ? { _id: id } : {}),
     title,
     minutes: Number(minutes) || 5,
@@ -94,6 +96,7 @@ export const payloadFromDraft = (draft) => ({
     code,
     lang,
     key,
+    media: media || [],
   })),
   quiz: draft.quiz.map(({ id, question, options, correct, explanation, topic }) => ({
     ...(id ? { _id: id } : {}),
@@ -184,6 +187,7 @@ export function toCourse(raw) {
       sections: (lesson.sections || []).map(section => [section.heading.trim() || 'Overview', section.text.trim()]).filter(([, text]) => text),
       code: lesson.code,
       key: (lesson.key || '').trim(),
+      media: (lesson.media || []).filter(item => item.url),
     }])),
     quiz,
   };
@@ -204,7 +208,7 @@ export function toCourse(raw) {
     content,
     custom: true,
     // The instructor's assessment rules travel with the course so the learner quiz honours them.
-    settings: { passPercent: raw.settings?.passPercent ?? 60, shuffleQuiz: Boolean(raw.settings?.shuffleQuiz) },
+    settings: { passPercent: raw.settings?.passPercent ?? 60, shuffleQuiz: Boolean(raw.settings?.shuffleQuiz), quizTimer: Boolean(raw.settings?.quizTimer) },
     status: raw.status,
     instructorId: raw.instructorId,
     instructorName: raw.instructorName || 'Instructor',

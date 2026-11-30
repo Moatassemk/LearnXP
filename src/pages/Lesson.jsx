@@ -3,6 +3,8 @@ import { BookOpen, Check, ArrowRight, Play, Star, Clock3, Bookmark } from 'lucid
 import { Progress } from '../components/Common.jsx';
 import { FINAL_QUIZ, getSyllabus, getLessonContent } from '../data/courseContent.js';
 import { lessonKey } from '../utils/progress.js';
+import { LessonQA } from '../components/LessonQA.jsx';
+import { AiTutor } from '../components/AiTutor.jsx';
 
 export function Lesson({ course, lessonTitle, done, setDone, go, completedLessons = [], notes = {}, bookmarks = [], onNoteChange = () => {}, onToggleBookmark = () => {}, onOpenLesson = () => {} }) {
   const syllabus = getSyllabus(course);
@@ -19,10 +21,18 @@ export function Lesson({ course, lessonTitle, done, setDone, go, completedLesson
       <div className="eyebrow">{content.module}</div><h1>{lessonTitle}</h1><p className="lesson-lead">{content.lead}</p>
       {content.sections.map(([heading, paragraph]) => <section key={heading}><h2>{heading}</h2><p>{paragraph}</p></section>)}
       {content.code && <div className="code-block"><div className="code-top"><span><i/> <i/> <i/></span><span>{content.file}</span><span>{content.lang || 'CODE'}</span></div><pre><code>{content.code}</code></pre></div>}
+      {content.media?.filter(item => item.url).map((item, index) => <section className="lesson-media" key={`${item.url}-${index}`}>
+        {item.type === 'image' ? <img src={item.url} alt={item.title || `Lesson illustration ${index + 1}`} loading="lazy"/>
+          : item.type === 'video' ? <video controls preload="metadata" src={item.url}>{item.title}</video>
+            : <a className="lesson-media-link" href={item.url} target="_blank" rel="noreferrer"><BookOpen size={16}/>{item.title || item.url}</a>}
+        {item.title && item.type !== 'link' && <small>{item.title}</small>}
+      </section>)}
       {content.key && <div className="key-concept"><div><Star size={17}/></div><div><strong>Key concept</strong><p>{content.key}</p></div></div>}
       <div className="lesson-footer"><button className="button button-secondary" onClick={() => go('Course Details')}>Back to syllabus</button>
         {isQuiz ? <button className="button button-primary" onClick={() => go('Quiz')}>Start final quiz <ArrowRight size={16}/></button> : <button className="button button-primary" onClick={() => { setDone(lessonTitle); go('Course Details'); }}>{isDone ? 'Lesson completed ✓' : 'Complete lesson'} <ArrowRight size={16}/></button>}
       </div>
+      {!isQuiz && <LessonQA key={lessonTitle} courseId={course.id} lessonTitle={lessonTitle}/>}
+      {!isQuiz && <AiTutor courseId={course.id} lessonTitle={lessonTitle}/>}
     </article><aside className="lesson-aside">
       <div className="panel lesson-progress-card"><span className="eyebrow">YOUR PROGRESS</span><div className="aside-progress-number">{percent}% <span>complete</span></div><Progress value={percent}/><p>{courseDoneCount} of {course.lessons} lessons completed</p><div className="lesson-time"><Clock3 size={14}/> {content.duration}</div></div>
       <div className="panel lesson-outline"><h3>In this course</h3>{syllabus.map((l) => { const isCurrent = l === lessonTitle; const isLessonDone = completedLessons.includes(lessonKey(course.key, l)); return <button key={l} aria-current={isCurrent ? 'step' : undefined} className={`outline-item ${isCurrent ? 'outline-active' : ''}`} onClick={() => onOpenLesson(l)}><span>{isLessonDone ? <Check size={13}/> : isCurrent ? <Play size={12}/> : <BookOpen size={12}/>}</span><div><strong>{l}</strong><small>{isLessonDone ? 'Completed' : isCurrent ? 'Current lesson' : bookmarks.includes(lessonKey(course.key, l)) ? 'Bookmarked' : 'Available'}</small></div></button>; })}</div>

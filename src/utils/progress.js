@@ -15,7 +15,7 @@ export const getPassScore = (total, passPercent = DEFAULT_PASS_PERCENT) => Math.
 export const XP_PER_LESSON = 50;
 export const XP_PER_QUIZ_ANSWER = 100;
 export const XP_PER_LEVEL = 500;
-export const QUIZ_SECONDS = 30;
+export { QUIZ_SECONDS } from './quizTiming.js';
 export const DATA_FORMAT = 'LearnXP-export';
 
 export { createEmptyProgress, normalizeProgress } from '../state/progressShape.js';
@@ -58,6 +58,20 @@ export function getStreak(activityDates = [], today = new Date()) {
   let streak = 0;
   while (set.has(localDateKey(cursor))) { streak += 1; cursor.setDate(cursor.getDate() - 1); }
   return streak;
+}
+
+// ---- Study plan: how much work the learner has to do each week to hit their chosen finish date ----
+export function planPace(course, progress, targetDate, today = new Date()) {
+  if (!targetDate) return null;
+  const total = course.lessonTitles.length + 1;                       // lessons plus the final quiz
+  const done = countCourseLessons(course, progress) + (quizPassed(course, progress) ? 1 : 0);
+  const remaining = Math.max(0, total - done);
+  const days = Math.ceil((new Date(`${targetDate}T00:00:00`) - today) / 86_400_000);
+  if (!Number.isFinite(days)) return null;
+  if (!remaining) return { remaining, days, perWeek: 0, overdue: false, label: 'Course complete — target reached.' };
+  if (days < 0) return { remaining, days, perWeek: null, overdue: true, label: `${remaining} step${remaining === 1 ? '' : 's'} left · ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} past your target.` };
+  const perWeek = Math.max(1, Math.ceil((remaining / Math.max(days, 1)) * 7));
+  return { remaining, days, perWeek, overdue: false, label: `${remaining} step${remaining === 1 ? '' : 's'} left · about ${perWeek} a week.` };
 }
 
 // ---- Theme (opt-in dark mode) ----

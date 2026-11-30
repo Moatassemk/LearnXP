@@ -91,12 +91,49 @@ describe('session', () => {
     expect(response.status).toBe(401);
   });
 
+  it('stores extra quiz time with the account', async () => {
+    const { client } = await signedIn('learner');
+    expect((await client.get('/api/auth/me')).body.user.extraTimePercent).toBe(0);
+
+    const updated = await client.patch('/api/auth/me/preferences').send({ extraTimePercent: 50 });
+    expect(updated.status).toBe(200);
+    expect(updated.body.user.extraTimePercent).toBe(50);
+    expect((await client.get('/api/auth/me')).body.user.extraTimePercent).toBe(50);
+    expect((await client.patch('/api/auth/me/preferences').send({ extraTimePercent: 15 })).status).toBe(400);
+  });
+
   it('lets a user rename themselves, and keeps the role server-side', async () => {
     const { client } = await signedIn('teacher');
     const renamed = await client.patch('/api/auth/me').send({ name: 'Dana Professor', role: 'learner' });
     expect(renamed.status).toBe(200);
     expect(renamed.body.user.name).toBe('Dana Professor');
     expect(renamed.body.user.role).toBe('instructor');
+  });
+
+  it('changes a password, revokes the old session and signs in with the new one', async () => {
+    const { client } = await signedIn('learner');
+    const changed = await client.patch('/api/auth/me/password').send({ currentPassword: 'secret123', newPassword: 'new-secret-456' });
+    expect(changed.status).toBe(204);
+    expect((await client.get('/api/auth/me')).status).toBe(401);
+    expect((await agent().post('/api/auth/login').send({ email: learner.email, password: learner.password })).status).toBe(401);
+    expect((await agent().post('/api/auth/login').send({ email: learner.email, password: 'new-secret-456' })).status).toBe(200);
+  });
+
+  it('refuses a wrong current password and keeps the old one working', async () => {
+    const { client } = await signedIn('learner');
+    const wrong = await client.patch('/api/auth/me/password').send({ currentPassword: 'not-it', newPassword: 'new-secret-456' });
+    expect(wrong.status).toBe(400);
+    expect((await client.get('/api/auth/me')).status).toBe(200);
+    expect((await agent().post('/api/auth/login').send({ email: learner.email, password: learner.password })).status).toBe(200);
+  });
+
+  it('deletes an account after confirming the password, then rejects the session', async () => {
+    const { client } = await signedIn('learner');
+    expect((await client.delete('/api/auth/me').send({ password: 'wrong-password' })).status).toBe(400);
+    expect((await client.get('/api/auth/me')).status).toBe(200);
+    expect((await client.delete('/api/auth/me').send({ password: learner.password })).status).toBe(204);
+    expect((await client.get('/api/auth/me')).status).toBe(401);
+    expect((await agent().post('/api/auth/login').send({ email: learner.email, password: learner.password })).status).toBe(401);
   });
 
   it('blocks requests from a foreign origin', async () => {

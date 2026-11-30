@@ -1,10 +1,11 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutDashboard, BookOpen, Trophy, UserRound, Settings, Search, Bell, ChevronRight, Zap, Menu, X, Map as MapIcon, Medal, GraduationCap, AlertTriangle } from 'lucide-react';
+import { LayoutDashboard, BookOpen, Trophy, UserRound, Settings, Search, Bell, ChevronRight, Zap, Menu, X, Map as MapIcon, Medal, GraduationCap, Users, AlertTriangle, MessagesSquare, ShieldAlert, Sparkles, StickyNote } from 'lucide-react';
 import { courses as builtInCourses } from './data/learningData.js';
 import { FINAL_QUIZ } from './data/courseContent.js';
-import { computeEarned, earnedKeys, getStats } from './data/achievements.js';
+import { computeEarned, getStats } from './data/achievements.js';
 import { getLevelInfo, lessonKey, buildExport } from './utils/progress.js';
-import { fetchSession, signOutRequest, updateProfile } from './services/auth.js';
+import { changePassword as changePasswordRequest, deleteAccount as deleteAccountRequest, fetchSession, signOutRequest, updatePreferences as updatePreferencesRequest, updateProfile } from './services/auth.js';
+import { listNotifications } from './services/notifications.js';
 import { onSessionExpired } from './services/api.js';
 import { useCourses } from './hooks/useCourses.js';
 import { COURSE_PAGES, INSTRUCTOR_PAGES, pageTitle, routeToHash } from './router.js';
@@ -20,11 +21,16 @@ import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import { AuthPage } from './pages/Auth.jsx';
 import { Dashboard } from './pages/Dashboard.jsx';
 import { Courses } from './pages/Courses.jsx';
+import { Notes } from './pages/Notes.jsx';
 import { CourseDetails } from './pages/CourseDetails.jsx';
 import { Lesson } from './pages/Lesson.jsx';
 import { Quiz } from './pages/Quiz.jsx';
 import { QuizResult } from './pages/QuizResult.jsx';
 import { Practice } from './pages/Practice.jsx';
+import { Cohorts } from './pages/Cohorts.jsx';
+import { Chat } from './pages/Chat.jsx';
+import { ResetPassword, VerifyEmail } from './pages/AccountAction.jsx';
+import { Verify } from './pages/Verify.jsx';
 import './styles.css';
 import './extras.css';
 import './studio.css';
@@ -32,6 +38,7 @@ import './studio.css';
 // Pages used less often are loaded on demand, which keeps the first download small as the app grows.
 const lazyPage = (loader, name) => lazy(() => loader().then(module => ({ default: module[name] })));
 const Profile = lazyPage(() => import('./pages/Profile.jsx'), 'Profile');
+const NotificationsPage = lazyPage(() => import('./pages/Notifications.jsx'), 'Notifications');
 const Achievements = lazyPage(() => import('./pages/Achievements.jsx'), 'Achievements');
 const SettingsPage = lazyPage(() => import('./pages/Settings.jsx'), 'SettingsPage');
 const LearningPath = lazyPage(() => import('./pages/LearningPath.jsx'), 'LearningPath');
@@ -39,10 +46,14 @@ const Leaderboard = lazyPage(() => import('./pages/Leaderboard.jsx'), 'Leaderboa
 const Certificate = lazyPage(() => import('./pages/Certificate.jsx'), 'Certificate');
 const Teach = lazyPage(() => import('./pages/Teach.jsx'), 'Teach');
 const CourseBuilder = lazyPage(() => import('./pages/CourseBuilder.jsx'), 'CourseBuilder');
+const CommunityPage = lazyPage(() => import('./pages/Community.jsx'), 'Community');
+const ReportsPage = lazyPage(() => import('./pages/Reports.jsx'), 'Reports');
+const Pricing = lazyPage(() => import('./pages/Pricing.jsx'), 'Pricing');
 
 const LoadingScreen = ({ label = 'Loading…' }) => <div className="app-loading" role="status"><span className="brand-mark"><Zap size={18} fill="currentColor" /></span><span>{label}</span></div>;
 
 export default function App() {
+  const { route: appRoute } = useRoute();
   const [user, setUser] = useState(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [authMode, setAuthMode] = useState('login');
@@ -69,7 +80,8 @@ export default function App() {
 
   // Signed out always means the sign-in screen, so the tab says so: on a fresh visit, after signing out, and after an
   // expired session. The shell takes the title back as soon as someone is signed in.
-  useEffect(() => { if (!user) document.title = 'Sign in · LearnXP'; }, [user]);
+  // The public verification page owns its title; every other signed-out view is the sign-in screen.
+  useEffect(() => { if (!user && appRoute?.page !== 'Verify') document.title = 'Sign in · LearnXP'; }, [user, appRoute?.page]);
 
   // A tab left open for hours only finds out its session ended on its next request, so ask again whenever it comes back
   // into view. Only a 401 counts (fetchSession returns null): an unreachable server must not sign anyone out.
@@ -100,6 +112,16 @@ export default function App() {
     setAuthMode('login');
   }, []);
 
+  const changeOwnPassword = useCallback(async (currentPassword, newPassword) => {
+    await changePasswordRequest(currentPassword, newPassword);
+    await signOut();
+  }, [signOut]);
+
+  const removeOwnAccount = useCallback(async (password) => {
+    await deleteAccountRequest(password);
+    await signOut();
+  }, [signOut]);
+
   const updateUser = useCallback(async (updates) => {
     if (typeof updates?.name !== 'string') return null;
     const next = await updateProfile(updates.name);
@@ -107,15 +129,27 @@ export default function App() {
     return next;
   }, []);
 
+  const updatePreferences = useCallback(async (preferences) => {
+    const next = await updatePreferencesRequest(preferences);
+    setUser(next);
+    return next;
+  }, []);
+
+  // Public account and certificate links render before the sign-in gate.
+  if (appRoute?.page === 'Verify') return <Verify token={appRoute.token}/>;
+  if (appRoute?.page === 'Reset Password') return <ResetPassword token={appRoute.token}/>;
+  if (appRoute?.page === 'Verify Email') return <VerifyEmail token={appRoute.token}/>;
   if (!sessionReady) return <LoadingScreen label="Starting LearnXP…" />;
   if (!user) return <AuthPage mode={authMode} notice={sessionNotice} onModeChange={changeAuthMode} onAuthenticated={handleAuthenticated} />;
-  return <SettingsProvider key={user.id} userId={user.id}><Shell key={user.id} user={user} onUpdateUser={updateUser} onSignOut={signOut} /></SettingsProvider>;
+  return <SettingsProvider key={user.id} userId={user.id}><Shell key={user.id} user={user} onUpdateUser={updateUser} onUpdatePreferences={updatePreferences} onChangePassword={changeOwnPassword} onDeleteAccount={removeOwnAccount} onSignOut={signOut} /></SettingsProvider>;
 }
 
-function Shell({ user, onUpdateUser, onSignOut }) {
+function Shell({ user, onUpdateUser, onUpdatePreferences, onChangePassword, onDeleteAccount, onSignOut }) {
   const { settings, replace: replaceSettings } = useSettings();
-  const isInstructor = user.role === 'instructor';
-  const { customCourses, courses, ratings, loading: coursesLoading, error: coursesError, refresh: refreshCourses, upsert, removeLocal } = useCourses(user);
+  const isTeacher = user.role === 'instructor';
+  const isAdmin = user.role === 'admin';
+  const isInstructor = isTeacher || isAdmin;
+  const { customCourses, courses, ratings, loading: coursesLoading, error: coursesError, hasMore, loadingMore, loadMore, refresh: refreshCourses, upsert, removeLocal } = useCourses(user);
   const myCourses = useMemo(() => customCourses.filter(course => course.instructorId === user.id).map(course => ({ ...course, rating: ratings[course.id] || null })), [customCourses, user.id, ratings]);
 
   const { toasts, push, dismiss } = useToasts();
@@ -165,6 +199,12 @@ function Shell({ user, onUpdateUser, onSignOut }) {
   }, [hash, titleText]);
 
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  useEffect(() => {
+    let active = true;
+    listNotifications().then(data => { if (active) setUnreadNotifications(data.unread); }).catch(() => {});
+    return () => { active = false; };
+  }, [user.id, hash]);
   const [filter, setFilter] = useState('All');
   const [courseStatus, setCourseStatus] = useState('All');
   const [query, setQuery] = useState('');
@@ -181,18 +221,25 @@ function Shell({ user, onUpdateUser, onSignOut }) {
   useEffect(() => { if (page === 'Achievements') actions.markAchievementsSeen(); }, [page, actions]);
 
   const earned = computeEarned(progress);
-  const hasUnseenAchievements = earnedKeys(progress).some(key => !progress.seenAchievements.includes(key));
   const currentLevel = getLevelInfo(progress.xp);
   const stats = getStats(progress);
   const initials = (user.name || 'Learner').trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase() || '').join('');
 
   const finishQuiz = (target, result) => { actions.finishQuiz(target, result); go('Quiz Result', { courseId: target.id }); };
-  const resetProgress = () => { actions.reset(); push({ kind: 'info', text: 'Your progress was reset.' }); goHome(); };
+  const resetProgress = async () => {
+    if (!await actions.reset()) {
+      push({ kind: 'error', text: 'Your progress could not be reset. Check your connection and try again.', duration: 9000 });
+      return false;
+    }
+    push({ kind: 'info', text: 'Your progress was reset.' });
+    goHome();
+    return true;
+  };
   const importProgress = (imported, importedSettings) => { actions.importProgress(imported); if (importedSettings) replaceSettings(importedSettings); push({ kind: 'info', text: 'Notes and bookmarks imported. XP and quiz passes stay with your account.' }); goHome(); };
 
   const navItems = [
-    { name: 'Dashboard', icon: LayoutDashboard }, { name: 'Courses', icon: BookOpen }, { name: 'Learning Path', icon: MapIcon },
-    { name: 'Achievements', icon: Trophy }, { name: 'Leaderboard', icon: Medal }, ...(isInstructor ? [{ name: 'Teach', icon: GraduationCap }] : []), { name: 'Profile', icon: UserRound },
+    { name: 'Dashboard', icon: LayoutDashboard }, { name: 'Courses', icon: BookOpen }, { name: 'Notes', icon: StickyNote }, { name: 'Learning Path', icon: MapIcon },
+    { name: 'Achievements', icon: Trophy }, { name: 'Leaderboard', icon: Medal }, { name: 'Cohorts', icon: Users }, { name: 'Community', icon: MessagesSquare }, { name: 'Chat', icon: MessagesSquare }, { name: 'Premium', icon: Sparkles }, ...(isTeacher ? [{ name: 'Teach', icon: GraduationCap }] : []), ...(isInstructor ? [{ name: 'Reports', icon: ShieldAlert }] : []), { name: 'Profile', icon: UserRound },
   ];
   const isActive = (name) => page === name || (name === 'Teach' && page === 'Course Builder') || (name === 'Courses' && COURSE_PAGES.includes(page));
 
@@ -204,14 +251,15 @@ function Shell({ user, onUpdateUser, onSignOut }) {
 
     switch (page) {
       case 'Dashboard': return <Dashboard user={user} go={go} startLearning={startLearning} progress={progress} courses={courses} earned={earned} levelInfo={currentLevel}/>;
-      case 'Courses': return <Courses filter={filter} setFilter={setFilter} status={courseStatus} setStatus={setCourseStatus} query={query} openCourse={openCourse} progress={progress} courses={courses}/>;
+      case 'Courses': return <Courses filter={filter} setFilter={setFilter} status={courseStatus} setStatus={setCourseStatus} query={query} openCourse={openCourse} progress={progress} courses={courses} hasMore={hasMore} loadingMore={loadingMore} loadMore={loadMore}/>;
+      case 'Notes': return <Notes progress={progress} courses={courses} go={go}/>;
       case 'Learning Path': return <LearningPath go={go} startLearning={startLearning} course={learningPathCourse} courses={courses} progress={progress} onSelectCourse={(item) => go('Learning Path', { courseId: item.id })}/>;
-      case 'Course Details': return <CourseDetails course={course} go={go} startLearning={startLearning} progress={progress} onEnroll={actions.enroll} onToggleSave={actions.toggleSave}/>;
+      case 'Course Details': return <CourseDetails course={course} go={go} startLearning={startLearning} progress={progress} onEnroll={actions.enroll} onToggleSave={actions.toggleSave} onSetTarget={actions.setTarget}/>;
       case 'Lesson': {
         if (route.lesson !== FINAL_QUIZ && !course.lessonTitles.includes(route.lesson)) return <NotFound title="Lesson not found" message="This lesson doesn’t exist in the course (it may have been renamed or removed)." onHome={goHome}/>;
         return <Lesson course={course} lessonTitle={route.lesson} done={progress.completedLessons.includes(lessonKey(course.key, route.lesson))} setDone={(title) => actions.completeLesson(course, title)} go={go} completedLessons={progress.completedLessons} notes={progress.notes} bookmarks={progress.bookmarks} onNoteChange={actions.setNote} onToggleBookmark={actions.toggleBookmark} onOpenLesson={(title) => startLearning(title, course)}/>;
       }
-      case 'Quiz': return <Quiz key={course.id} course={course} go={go} finishQuiz={(result) => finishQuiz(course, result)} timerEnabled={settings.quizTimer} storageKey={`learnxp-quiz:${user.id}:${course.key}`}/>;
+      case 'Quiz': return <Quiz key={course.id} course={course} go={go} finishQuiz={(result) => finishQuiz(course, result)} storageKey={`learnxp-quiz:${user.id}:${course.key}`} extraTimePercent={user.extraTimePercent}/>;
       case 'Quiz Result':
         if (lastQuiz?.courseKey !== course.key) return <Redirect to={{ page: 'Course Details', courseId: course.id }} navigate={navigate} />;
         return <QuizResult go={go} course={course} xpEarned={lastQuiz.xpEarned} score={lastQuiz.score} total={lastQuiz.total} passed={lastQuiz.passed} bestScore={lastQuiz.bestScore} courseCompleted={progress.completedCourses.includes(course.key)} topicBreakdown={lastQuiz.topicBreakdown} answerReview={lastQuiz.answerReview}/>;
@@ -226,9 +274,15 @@ function Shell({ user, onUpdateUser, onSignOut }) {
           onSaved={(saved) => upsert(saved)} go={go} push={push}/>;
       }
       case 'Leaderboard': return <Leaderboard currentUser={user}/>;
-      case 'Profile': return <Profile user={user} isInstructor={isInstructor} onUpdateProfile={onUpdateUser} xp={progress.xp} levelInfo={currentLevel} completedLessons={stats.completedLessons} completedQuizzes={stats.completedQuizzes} completedCourses={stats.completedCourses} earned={earned} activityDates={progress.activityDates}/>;
+      case 'Notifications': return <NotificationsPage go={go}/>;
+      case 'Cohorts': return <Cohorts user={user} courses={courses} go={go}/>;
+      case 'Community': return <CommunityPage user={user} courses={courses}/>;
+      case 'Chat': return <Chat user={user} courses={courses}/>;
+      case 'Reports': return <ReportsPage go={go} admin={isAdmin} user={user}/>;
+      case 'Premium': return <Pricing user={user}/>;
+      case 'Profile': return <Profile user={user} isInstructor={isTeacher} onUpdateProfile={onUpdateUser} xp={progress.xp} levelInfo={currentLevel} completedLessons={stats.completedLessons} completedQuizzes={stats.completedQuizzes} completedCourses={stats.completedCourses} earned={earned} activityDates={progress.activityDates} frozenDates={progress.frozenDates}/>;
       case 'Achievements': return <Achievements earned={earned} stats={stats}/>;
-      case 'Settings': return <SettingsPage role={isInstructor ? 'instructor' : 'learner'} onResetProgress={resetProgress} onImportProgress={importProgress} getExportData={() => buildExport(user, progress, settings)}/>;
+      case 'Settings': return <SettingsPage role={user.role} emailVerified={user.emailVerified} extraTimePercent={user.extraTimePercent} weeklyGoalLessons={user.weeklyGoalLessons} weeklyGoalXp={user.weeklyGoalXp} onExtraTimeChange={(value) => onUpdatePreferences({ extraTimePercent: value })} onGoalChange={(patch) => onUpdatePreferences(patch)} onResetProgress={resetProgress} onImportProgress={importProgress} getExportData={() => buildExport(user, progress, settings)} onChangePassword={onChangePassword} onDeleteAccount={onDeleteAccount}/>;
       default: return <NotFound onHome={goHome} />;
     }
   };
@@ -239,11 +293,11 @@ function Shell({ user, onUpdateUser, onSignOut }) {
       <button className="brand" onClick={goHome}><span className="brand-mark"><Zap size={18} fill="currentColor" /></span><span>Learn<span className="brand-xp">XP</span></span></button>
       <div className="nav-label">LEARN</div>
       <nav aria-label="Main">{navItems.map(({ name, icon: Icon }) => <button key={name} onClick={() => go(name)} aria-current={isActive(name) ? 'page' : undefined} className={`nav-item ${isActive(name) ? 'active' : ''}`}><Icon size={18}/><span>{name}</span>{name === 'Achievements' && <span className="nav-count">{Object.values(earned).filter(Boolean).length}</span>}</button>)}</nav>
-      <div className="sidebar-bottom"><button className={`nav-item ${page === 'Settings' ? 'active' : ''}`} aria-current={page === 'Settings' ? 'page' : undefined} onClick={() => go('Settings')}><Settings size={18}/><span>Settings</span></button><div className="user-mini"><div className="avatar avatar-small">{initials}</div><div className="user-mini-info"><strong>{user.name}</strong><span>Level {currentLevel.level} · {currentLevel.name}</span><span className="role-badge">{isInstructor ? 'Teacher' : 'Student'}</span></div><button className="signout-mini" onClick={onSignOut} title="Sign out" aria-label="Sign out">↗</button></div></div>
+      <div className="sidebar-bottom"><button className={`nav-item ${page === 'Settings' ? 'active' : ''}`} aria-current={page === 'Settings' ? 'page' : undefined} onClick={() => go('Settings')}><Settings size={18}/><span>Settings</span></button><div className="user-mini"><div className="avatar avatar-small">{initials}</div><div className="user-mini-info"><strong>{user.name}</strong><span>Level {currentLevel.level} · {currentLevel.name}</span><span className="role-badge">{isAdmin ? 'Moderator' : isTeacher ? 'Teacher' : 'Student'}</span></div><button className="signout-mini" onClick={onSignOut} title="Sign out" aria-label="Sign out">↗</button></div></div>
     </aside>
     {mobileNav && <button className="mobile-scrim" onClick={() => setNavOpenAt(null)} aria-label="Close menu"/>}
     <main className="main-area" id="main-content" tabIndex={-1} ref={mainRef}>
-      <header className="topbar"><button className="mobile-menu icon-button" onClick={() => setNavOpenAt(mobileNav ? null : hash)} aria-label="Toggle menu" aria-expanded={mobileNav}>{mobileNav ? <X size={20}/> : <Menu size={20}/>}</button><div className="breadcrumb"><span>LearnXP</span><ChevronRight size={14}/><strong>{titleText}</strong></div><div className="topbar-actions"><label className="top-search"><Search size={16}/><input aria-label="Search courses" placeholder="Search courses..." value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go('Courses'); }}/>{query ? <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={14}/></button> : <kbd>⌘ K</kbd>}</label><button className="icon-button notification" aria-label={hasUnseenAchievements ? 'View achievements (new)' : 'View achievements'} title="View achievements" onClick={() => go('Achievements')}><Bell size={18}/>{hasUnseenAchievements && <i/>}</button><button className="profile-trigger" onClick={() => go('Profile')}><div className="avatar">{initials}</div><span>{user.name}</span><ChevronRight size={14}/></button></div></header>
+      <header className="topbar"><button className="mobile-menu icon-button" onClick={() => setNavOpenAt(mobileNav ? null : hash)} aria-label="Toggle menu" aria-expanded={mobileNav}>{mobileNav ? <X size={20}/> : <Menu size={20}/>}</button><div className="breadcrumb"><span>LearnXP</span><ChevronRight size={14}/><strong>{titleText}</strong></div><div className="topbar-actions"><label className="top-search"><Search size={16}/><input aria-label="Search courses" placeholder="Search courses..." value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go('Courses'); }}/>{query ? <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={14}/></button> : <kbd>⌘ K</kbd>}</label><button className="icon-button notification" aria-label={unreadNotifications ? `View notifications (${unreadNotifications} unread)` : 'View notifications'} title="Notifications" onClick={() => go('Notifications')}><Bell size={18}/>{unreadNotifications > 0 && <i/>}</button><button className="profile-trigger" onClick={() => go('Profile')}><div className="avatar">{initials}</div><span>{user.name}</span><ChevronRight size={14}/></button></div></header>
       <div className="page-content">
         {coursesError && <div className="panel notice-error sync-notice" role="alert"><AlertTriangle size={16}/><span>{coursesError}</span><button type="button" className="button button-secondary" onClick={() => refreshCourses()}>Retry</button></div>}
         <ErrorBoundary inline resetKey={hash}>
@@ -251,7 +305,7 @@ function Shell({ user, onUpdateUser, onSignOut }) {
         </ErrorBoundary>
       </div>
     </main>
-    {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} courses={courses} go={go} isInstructor={isInstructor}/>}
+    {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} courses={courses} go={go} isInstructor={isTeacher}/>}
     <Toasts toasts={toasts} onDismiss={dismiss} />
   </div>;
 }

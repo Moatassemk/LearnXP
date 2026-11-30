@@ -1,5 +1,6 @@
 // Idempotent demo data: a teacher, a learner, one published course and some progress to show analytics.
 // Run with `npm run seed` from the server folder.
+import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
 import { connectDatabase, disconnectDatabase } from './db.js';
 import { hashPassword } from './lib/password.js';
@@ -11,18 +12,43 @@ import { User } from './models/User.js';
 const TEACHER = { name: 'Dana Instructor', email: 'teacher@learnxp.dev', password: 'Teach1234' };
 const LEARNER = { name: 'Sam Learner', email: 'learner@learnxp.dev', password: 'Learn1234' };
 
-async function upsertUser({ name, email, password }, role) {
+export async function upsertUser({ name, email, password }, role) {
   const existing = await User.findOne({ email });
   if (existing) {
-    existing.role = role;
-    existing.name = name;
-    if (!existing.passwordHash) existing.passwordHash = await hashPassword(password);
-    await existing.save();
+    // Seeding demo data must never rewrite an account's role, name or password. In particular it must not
+    // demote a moderator who happens to share an email with a demo account.
+    console.log(`[seed] Kept existing ${existing.role}: ${email}`);
     return existing;
   }
   const user = await User.create({ name, email, passwordHash: await hashPassword(password), role });
-  console.log(`[seed] Created ${role}: ${email} / ${password}`);
+  console.log(`[seed] Created ${role}: ${email}`);
   return user;
+}
+
+// A moderator is deliberately created, never promoted. Reusing an existing email would otherwise turn an ordinary
+// account into a platform-wide moderator without that person asking for it. Passwords are never logged.
+export async function ensureAdmin({ email, password, name = 'Platform Moderator' } = {}) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized) throw new Error('ADMIN_EMAIL is required to create the first moderator.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized)) throw new Error('ADMIN_EMAIL must be a valid email address.');
+  if (String(password || '').length < 8 || String(password || '').length > 128) {
+    throw new Error('ADMIN_PASSWORD must be between 8 and 128 characters.');
+  }
+
+  const existing = await User.findOne({ email: normalized });
+  if (existing) {
+    if (existing.role === 'admin') {
+      console.log(`[seed] Admin already exists: ${normalized}`);
+      return existing;
+    }
+    throw new Error(`Refusing to promote existing ${existing.role} account ${normalized}. Use a different ADMIN_EMAIL.`);
+  }
+
+  const admin = await User.create({
+    name, email: normalized, passwordHash: await hashPassword(password), role: 'admin', emailVerified: true,
+  });
+  console.log(`[seed] Created admin: ${normalized}`);
+  return admin;
 }
 
 const sampleCourse = (instructor) => ({
@@ -90,6 +116,13 @@ const sampleCourse = (instructor) => ({
 
 async function main() {
   await connectDatabase(config.mongoUri);
+  const adminEmail = String(process.env.ADMIN_EMAIL || '').trim();
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (adminEmail || adminPassword) {
+    if (!adminEmail || !adminPassword) throw new Error('Set both ADMIN_EMAIL and ADMIN_PASSWORD, or neither.');
+    // Create the moderator before demo accounts, so a shared email cannot be rewritten by the demo upsert.
+    await ensureAdmin({ email: adminEmail, password: adminPassword, name: process.env.ADMIN_NAME || 'Platform Moderator' });
+  }
   const teacher = await upsertUser(TEACHER, 'instructor');
   const learner = await upsertUser(LEARNER, 'learner');
 
@@ -129,8 +162,11 @@ async function main() {
   await disconnectDatabase();
 }
 
-main().catch(async (error) => {
-  console.error('[seed] Failed:', error.message);
-  await disconnectDatabase().catch(() => {});
-  process.exit(1);
-});
+const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isDirectRun) {
+  main().catch(async (error) => {
+    console.error('[seed] Failed:', error.message);
+    await disconnectDatabase().catch(() => {});
+    process.exit(1);
+  });
+}

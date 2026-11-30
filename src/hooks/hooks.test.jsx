@@ -4,7 +4,7 @@ import { useToasts } from './useToasts.js';
 import { useProgress } from './useProgress.js';
 import { courses } from '../data/learningData.js';
 import { KEYS } from '../services/storage.js';
-import { signInFake } from '../test/fakeApi.js';
+import { fakeState, signInFake } from '../test/fakeApi.js';
 
 describe('useToasts', () => {
   beforeEach(() => { vi.useFakeTimers(); });
@@ -80,6 +80,30 @@ describe('useProgress', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
     act(() => result.current.actions.setNote('k', 'four'));
     expect(onSaveError).toHaveBeenCalledTimes(2);
+  });
+
+  it('only reports a reset once the API has cleared the account', async () => {
+    const { result } = setup('reset-me');
+    const fakeFetch = globalThis.fetch;
+    globalThis.fetch = (input, options) => ((options?.method || 'GET') === 'DELETE'
+      ? Promise.resolve({ ok: false, status: 500, json: async () => ({ error: { message: 'Reset unavailable' } }) })
+      : fakeFetch(input, options));
+    try {
+      let failed;
+      await act(async () => { failed = await result.current.actions.reset(); });
+      expect(failed).toBe(false);
+    } finally { globalThis.fetch = fakeFetch; }
+
+    let cleared;
+    await act(async () => { cleared = await result.current.actions.reset(); });
+    expect(cleared).toBe(true);
+  });
+
+  it('saves a planner target immediately instead of waiting for the debounce', async () => {
+    const { result } = setup('planner');
+    await act(async () => { result.current.actions.setTarget(react.key, '2026-12-15'); });
+    await waitFor(() => expect(fakeState.progress.get('planner').targets).toEqual({ [react.key]: '2026-12-15' }), { timeout: 300 });
+    expect(result.current.progress.targets[react.key]).toBe('2026-12-15');
   });
 
   it('keeps progress for each account separate', async () => {

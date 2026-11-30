@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen, Copy, Eye, EyeOff, GraduationCap, Pencil, Plus, Search, Target, Trash2, Users } from 'lucide-react';
 import { PageHeading, Progress, SimpleStat } from '../components/Common.jsx';
 import { publishCourse, unpublishCourse, duplicateCourse, deleteCourse } from '../services/coursesApi.js';
+import { insightsCsv } from '../utils/analyticsCsv.js';
 
 const percent = (value) => `${value}%`;
 
@@ -36,6 +37,18 @@ export function Teach({ user, courses, loading, error, refresh, removeLocal, ope
       setNotice({ type: 'error', title: problem?.message || 'That did not work. Please try again.', items: problem?.fields?.map(field => field.message) });
       return null;
     } finally { setBusyId(null); }
+  };
+
+  const exportInsights = (course) => {
+    const blob = new Blob([insightsCsv(course, course.stats)], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(course.title || 'course').replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').toLowerCase()}-insights.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const publish = (course) => run(course, publishCourse, `“${course.title || 'Untitled course'}” is now live for learners.`);
@@ -128,9 +141,22 @@ export function Teach({ user, courses, loading, error, refresh, removeLocal, ope
           </div>}
 
           {ready && <details className="teach-details"><summary>Learner insights</summary>
+            <div className="teach-insights-actions"><button type="button" className="button button-secondary" onClick={() => exportInsights(course)} disabled={!stats?.enrolled}><Target size={14}/> Export CSV</button></div>
             {!stats?.enrolled ? <p className="teach-empty">No learners yet. Once someone enrols from the Courses page they will appear here.</p> : <div className="teach-insights">
-              <div><h4>Learners</h4>{stats.learners.map(learner => <div className="teach-learner" key={learner.id}><span>{learner.name}{learner.done ? ' ✓' : ''}</span><Progress value={learner.percent}/><small>{learner.percent}%</small></div>)}</div>
-              <div><h4>Quiz questions — % answered correctly</h4>{stats.questions.map((question, index) => <div className="teach-learner" key={index}><span title={question.question}>{index + 1}. {question.question.length > 46 ? `${question.question.slice(0, 46)}…` : question.question}</span><Progress value={question.correctPct ?? 0}/><small>{question.correctPct == null ? '—' : `${question.correctPct}%`}</small></div>)}</div>
+              <div className="analytics-strip">
+                <div><span>Active this week</span><strong>{stats.activeLearners ?? 0}</strong></div>
+                <div><span>Average progress</span><strong>{stats.avgProgress ?? 0}%</strong></div>
+                <div><span>Pass rate</span><strong>{stats.passRate ?? 0}%</strong></div>
+                <div><span>Inactive 7+ days</span><strong>{stats.inactiveLearners ?? 0}</strong></div>
+                <div><span>Not finished</span><strong>{stats.dropOffRate ?? 0}%</strong></div>
+              </div>
+              <div className="analytics-trend"><h4>Enrollments · last 14 days</h4><div className="trend-bars" role="img" aria-label={`Enrollments over the last 14 days; ${(stats.enrollmentTrend || []).reduce((sum, day) => sum + day.count, 0)} total`}>{(stats.enrollmentTrend || []).map(day => {
+                const peak = Math.max(1, ...(stats.enrollmentTrend || []).map(item => item.count));
+                return <span key={day.date} title={`${day.date}: ${day.count}`} style={{ height: `${Math.max(4, (day.count / peak) * 100)}%` }}/>;
+              })}</div></div>
+              {(stats.topicAccuracy || []).length > 0 && <div className="analytics-topics"><h4>Topic accuracy</h4>{stats.topicAccuracy.map(topic => <div className="teach-learner" key={topic.topic}><span>{topic.topic}</span><Progress value={topic.correctPct ?? 0}/><small>{topic.correctPct == null ? '—' : `${topic.correctPct}%`}</small></div>)}</div>}
+              <div><h4>Learners</h4>{stats.learners.map(learner => <div className="teach-learner" key={learner.id}><span>{learner.name}{learner.done ? ' ✓' : ''}{learner.inactive && !learner.done ? ' · idle 7+ days' : ''}</span><Progress value={learner.percent}/><small>{learner.percent}%</small></div>)}</div>
+              <div><h4>Quiz questions — % answered correctly</h4>{stats.questions.map((question, index) => <div className="teach-learner" key={index}><span title={question.question}>{index + 1}. {question.question.length > 46 ? `${question.question.slice(0, 46)}…` : question.question}</span><Progress value={question.correctPct ?? 0}/><small title={question.flag ? 'This question is not separating learners — check its wording or answer key.' : question.discrimination == null ? 'Needs at least five attempts for a discrimination score.' : `Discrimination ${question.discrimination}`}>{question.correctPct == null ? '—' : `${question.correctPct}%`}{question.flag ? ' ⚠' : ''}</small></div>)}</div>
             </div>}
           </details>}
         </article>;

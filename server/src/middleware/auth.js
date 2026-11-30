@@ -13,6 +13,11 @@ export async function requireAuth(req, _res, next) {
     if (!session) throw unauthorized('Your session has expired. Please sign in again.');
     const user = await User.findById(session.userId);
     if (!user) throw unauthorized('Your session has expired. Please sign in again.');
+    if (user.suspended) throw forbidden('This account has been suspended. Contact support.');
+    // Changing a password revokes every cookie issued before the change, on every device.
+    if (session.sessionVersion !== (Number(user.sessionVersion) || 0)) {
+      throw unauthorized('Your password changed. Please sign in again.');
+    }
     req.user = user;
     next();
   } catch (error) {
@@ -21,7 +26,12 @@ export async function requireAuth(req, _res, next) {
 }
 
 export function requireInstructor(req, _res, next) {
-  if (req.user?.role !== 'instructor') return next(forbidden('Only teacher accounts can manage courses.'));
+  if (!['instructor', 'admin'].includes(req.user?.role)) return next(forbidden('Only teacher accounts can manage courses.'));
+  next();
+}
+
+export function requireAdmin(req, _res, next) {
+  if (req.user?.role !== 'admin') return next(forbidden('Only platform moderators can do that.'));
   next();
 }
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.jsx';
 import { courses } from './data/learningData.js';
 import { KEYS, loadProgress, saveProgress } from './services/storage.js';
-import { fakeState } from './test/fakeApi.js';
+import { fakeState, signInFake } from './test/fakeApi.js';
 
 const react = courses[0];
 const $ = (selector) => document.querySelector(selector);
@@ -69,6 +69,17 @@ describe('App', () => {
     render(<App />); await register('Ines Prof', 'ines@example.com', { instructor: true });
     expect(await screen.findByText(/Teach on LearnXP/, {}, { timeout: 5000 })).toBeTruthy();
     expect($('.role-badge').textContent).toBe('Teacher');
+  }, 20000);
+
+  it('moderators are labelled Moderator and can open the platform-wide Reports page', async () => {
+    signInFake({ id: 'mod@example.com', name: 'Moderator', role: 'admin' });
+    render(<App />);
+    expect(await screen.findByRole('navigation', { name: 'Main' })).toBeTruthy();
+    expect($('.role-badge').textContent).toBe('Moderator');
+    expect(screen.queryByRole('button', { name: /^Teach/ })).toBeNull();
+    nav('Reports');
+    expect(await screen.findByRole('heading', { name: 'Platform moderation' })).toBeTruthy();
+    expect(await screen.findByText('Accounts')).toBeTruthy();
   }, 20000);
 
   it('teachers land on their Teach page and are labelled Teacher; students are labelled Student', async () => {
@@ -162,11 +173,36 @@ describe('App', () => {
     expect(window.location.hash).toBe('#/leaderboard');
   }, 20000);
 
+  it('only claims progress was reset after the API confirms, and reports a failure', async () => {
+    signInFake({ id: 'reset@example.com', name: 'Reset Learner', role: 'learner' });
+    render(<App />);
+    await screen.findByRole('navigation', { name: 'Main' });
+    goTo('#/settings');
+    const resetButton = await screen.findByRole('button', { name: /Reset progress/i }, { timeout: 5000 });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    const fakeFetch = globalThis.fetch;
+    globalThis.fetch = (input, options) => ((options?.method || 'GET') === 'DELETE'
+      ? Promise.resolve({ ok: false, status: 500, json: async () => ({ error: { message: 'Reset unavailable' } }) })
+      : fakeFetch(input, options));
+    try {
+      fireEvent.click(resetButton);
+      expect(await screen.findByText(/could not be reset/i)).toBeTruthy();
+      expect(screen.queryByText(/Your progress was reset/i)).toBeNull();
+      expect(window.location.hash).toBe('#/settings');     // the learner stays where the failure can be retried
+    } finally { globalThis.fetch = fakeFetch; }
+
+    fireEvent.click(resetButton);
+    expect(await screen.findByText(/Your progress was reset/i)).toBeTruthy();
+    await waitFor(() => expect(window.location.hash).toMatch(/dashboard|^#?$/));
+    confirm.mockRestore();
+  }, 30000);
+
   it('signing out returns to the sign-in page', async () => {
     render(<App />); await register();
     await signOut();
     expect(screen.getByRole('heading', { name: /Sign in to LearnXP/i })).toBeTruthy();
-    expect(document.title).toBe('Sign in · LearnXP');          // the dashboard title does not outlive the session
+    await waitFor(() => expect(document.title).toBe('Sign in · LearnXP'));   // the dashboard title does not outlive the session
   }, 20000);
 
   it('warns when the browser cannot save progress', async () => {

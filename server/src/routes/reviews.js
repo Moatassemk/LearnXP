@@ -5,7 +5,7 @@ import { Course } from '../models/Course.js';
 import { requireAuth } from '../middleware/auth.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { courseTarget } from '../lib/targets.js';
-import { readOrEmpty } from '../lib/progressStore.js';
+import { hasStartedCourse } from '../lib/enrollment.js';
 import { publicReview, reviewSummary } from '../lib/reviews.js';
 
 const router = Router();
@@ -24,11 +24,9 @@ async function reviewable(req) {
     const doc = await Course.findById(course.id).select('instructor').lean();
     if (doc && String(doc.instructor) === String(req.user._id)) throw forbidden('You cannot review a course you teach.');
   }
-  const progress = await readOrEmpty(req.user._id);
-  const started = progress.enrolledCourses.includes(course.id)
-    || progress.completedQuizzes.includes(course.quizId)
-    || progress.completedLessons.some(key => key.startsWith(`${course.key}: `));
-  if (!started) throw forbidden('Start the course before reviewing it — finish a lesson or the quiz first.');
+  if (!await hasStartedCourse(req.user._id, course)) {
+    throw forbidden('Start the course before reviewing it — finish a lesson or the quiz first.');
+  }
   return course;
 }
 

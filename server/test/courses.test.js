@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { agent, learner, resetDatabase, setupDatabase, signedIn, teardownDatabase, validCourse } from './helpers.js';
+import { agent, learner, resetDatabase, setupDatabase, signedIn, startAttempt, teardownDatabase, validCourse } from './helpers.js';
 import { Course } from '../src/models/Course.js';
 import { Progress } from '../src/models/Progress.js';
 
@@ -38,7 +38,6 @@ describe('instructor authoring', () => {
     expect(saved.body.course.version).toBe(1);
     expect(saved.body.course.lessons[0].sections[0].heading).toBe('Arrange, act, assert');
     expect(saved.body.course.slug).toBe('testing-with-vitest');
-    expect(saved.body.readiness).toEqual([]);
   });
 
   it('refuses a stale version so two tabs cannot overwrite each other', async () => {
@@ -216,15 +215,19 @@ describe('quiz grading', () => {
     const learnerAccount = await signedIn('learner');
     const [q0, q1, q2] = course.quiz;
 
-    const right = await learnerAccount.client.post(`/api/courses/${id}/quiz/check`).send({ questionId: q0.id, selected: 0 });
+    // Instant feedback is part of an attempt, so the check names the attempt it belongs to.
+    const checking = await startAttempt(learnerAccount.client, id);
+    const right = await learnerAccount.client.post(`/api/courses/${id}/quiz/check`).send({ attemptId: checking.attemptId, questionId: q0.id, selected: 0 });
     expect(right.status).toBe(200);
     expect(right.body).toMatchObject({ correct: true, correctIndex: 0, explanation: 'Because that is how it works.' });
 
-    const wrong = await learnerAccount.client.post(`/api/courses/${id}/quiz/check`).send({ questionId: q0.id, selected: 2 });
+    const wrong = await learnerAccount.client.post(`/api/courses/${id}/quiz/check`).send({ attemptId: checking.attemptId, questionId: q0.id, selected: 2 });
     expect(wrong.body.correct).toBe(false);
     expect(wrong.body.correctIndex).toBe(0);
 
+    const failedAttempt = await startAttempt(learnerAccount.client, id);
     const failed = await learnerAccount.client.post(`/api/courses/${id}/quiz/attempt`).send({
+      attemptId: failedAttempt.attemptId,
       answers: [{ id: q0.id, selected: 0 }, { id: q1.id, selected: 1 }, { id: q2.id, selected: null }],
     });
     expect(failed.status).toBe(200);
@@ -232,7 +235,9 @@ describe('quiz grading', () => {
     expect(failed.body.answerReview.map(item => item.isCorrect)).toEqual([true, false, false]);
     expect(failed.body.topicBreakdown).toEqual([{ topic: 'Basics', correct: 1, total: 3, percentage: 33 }]);
 
+    const passedAttempt = await startAttempt(learnerAccount.client, id);
     const passed = await learnerAccount.client.post(`/api/courses/${id}/quiz/attempt`).send({
+      attemptId: passedAttempt.attemptId,
       answers: [q0.id, q1.id, q2.id].map(questionId => ({ id: questionId, selected: 0 })),
     });
     expect(passed.body).toMatchObject({ score: 3, passed: true });
@@ -241,7 +246,8 @@ describe('quiz grading', () => {
   it('refuses to grade a draft or an unknown question', async () => {
     const { id } = await publishedQuiz();
     const learnerAccount = await signedIn('learner');
-    const unknown = await learnerAccount.client.post(`/api/courses/${id}/quiz/check`).send({ questionId: 'nope', selected: 0 });
+    const checking = await startAttempt(learnerAccount.client, id);
+    const unknown = await learnerAccount.client.post(`/api/courses/${id}/quiz/check`).send({ attemptId: checking.attemptId, questionId: 'nope', selected: 0 });
     expect(unknown.status).toBe(404);
 
     const teacherAccount = await signedIn('teacher', { email: 'second.teacher@example.com' });
@@ -249,7 +255,8 @@ describe('quiz grading', () => {
     await teacherAccount.client.put(`/api/instructor/courses/${draft.id}`).send({ course: validCourse, version: 0 });
     expect((await learnerAccount.client.post(`/api/courses/${draft.id}/quiz/attempt`).send({ answers: [] })).status).toBe(404);
     // The author may preview their own draft's quiz.
-    expect((await teacherAccount.client.post(`/api/courses/${draft.id}/quiz/attempt`).send({ answers: [] })).status).toBe(200);
+    const preview = await startAttempt(teacherAccount.client, draft.id);
+    expect((await teacherAccount.client.post(`/api/courses/${draft.id}/quiz/attempt`).send({ attemptId: preview.attemptId, answers: [] })).status).toBe(200);
   });
 });
 

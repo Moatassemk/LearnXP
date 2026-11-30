@@ -14,15 +14,23 @@ const bundled = [
   { id: 'git', title: 'Git & GitHub', quizId: 'git-github-quiz', content: gitContent },
 ];
 
+// Certificates are keyed by the course key (a bundled course uses its title), so verification needs the reverse lookup.
+export function bundledCourseByKey(key) {
+  const entry = bundled.find(course => course.title === key);
+  return entry ? bundledCourse(entry.id) : null;
+}
+
 export function bundledCourse(id) {
   const entry = bundled.find(course => course.id === id);
   if (!entry) return null;
   return {
     id: entry.id,
-    key: entry.title,                       // built-in progress keys use the title, so older saves keep working
+    key: entry.title,
+    title: entry.title,                       // built-in progress keys use the title, so older saves keep working
     quizId: entry.quizId,
     lessonTitles: entry.content.lessonTitles,
     passPercent: DEFAULT_PASS_PERCENT,
+    quizTimer: false,                    // built-in courses keep the learner's own pace
     questions: entry.content.quiz.map((question, index) => ({ id: `${entry.id}-q${index + 1}`, ...question })),
   };
 }

@@ -6,6 +6,15 @@ const originalFetch = globalThis.fetch;
 
 afterEach(() => { globalThis.fetch = originalFetch; });
 
+describe('learner timezone', () => {
+  it('sends the browser’s UTC offset so activity days use the local calendar', async () => {
+    let headers;
+    globalThis.fetch = async (_url, options) => { headers = options.headers; return respond(200, {}); };
+    await api('/me/progress');
+    expect(headers['X-Timezone-Offset']).toBe(String(new Date().getTimezoneOffset()));
+  });
+});
+
 describe('session expiry', () => {
   it('tells the app when a signed-in request comes back 401', async () => {
     globalThis.fetch = async () => respond(401, { error: { code: 'UNAUTHORIZED', message: 'Please sign in again.' } });

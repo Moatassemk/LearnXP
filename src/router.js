@@ -6,12 +6,12 @@ const dec = (value) => { try { return decodeURIComponent(value); } catch { retur
 
 export const DEFAULT_PAGE = 'Dashboard';
 export const COURSE_PAGES = ['Course Details', 'Lesson', 'Quiz', 'Quiz Result', 'Practice', 'Certificate'];
-export const INSTRUCTOR_PAGES = ['Teach', 'Course Builder'];
+export const INSTRUCTOR_PAGES = ['Teach', 'Course Builder', 'Reports'];
 
-const SIMPLE = { Dashboard: '/dashboard', Courses: '/courses', 'Learning Path': '/path', Achievements: '/achievements', Leaderboard: '/leaderboard', Profile: '/profile', Settings: '/settings', Teach: '/teach' };
+const SIMPLE = { Dashboard: '/dashboard', Courses: '/courses', Notes: '/notes', 'Learning Path': '/path', Achievements: '/achievements', Leaderboard: '/leaderboard', Cohorts: '/cohorts', Community: '/community', Chat: '/chat', Notifications: '/notifications', Reports: '/reports', Premium: '/premium', Profile: '/profile', Settings: '/settings', Teach: '/teach' };
 
 export function routeToPath(route) {
-  const { page, courseId, lesson, editId } = route;
+  const { page, courseId, lesson, editId, token } = route;
   if (SIMPLE[page] && page !== 'Learning Path') return SIMPLE[page];
   switch (page) {
     case 'Learning Path': return courseId ? `/path/${enc(courseId)}` : '/path';
@@ -22,6 +22,9 @@ export function routeToPath(route) {
     case 'Practice': return `/courses/${enc(courseId)}/practice`;
     case 'Certificate': return `/courses/${enc(courseId)}/certificate`;
     case 'Course Builder': return editId ? `/teach/edit/${enc(editId)}` : '/teach/new';
+    case 'Verify': return `/verify/${enc(token)}`;
+    case 'Reset Password': return `/reset/${enc(token)}`;
+    case 'Verify Email': return `/verify-email/${enc(token)}`;
     default: return SIMPLE.Dashboard;
   }
 }
@@ -42,6 +45,9 @@ export function pathToRoute(path) {
     if (parts.length === 3 && c === 'certificate') return { page: 'Certificate', courseId: b };
     if (parts.length === 4 && c === 'lessons' && d) return { page: 'Lesson', courseId: b, lesson: d };
   }
+  if (a === 'verify' && b && parts.length === 2) return { page: 'Verify', token: b };
+  if (a === 'reset' && b && parts.length === 2) return { page: 'Reset Password', token: b };
+  if (a === 'verify-email' && b && parts.length === 2) return { page: 'Verify Email', token: b };
   if (a === 'teach' && b === 'new' && parts.length === 2) return { page: 'Course Builder', editId: null };
   if (a === 'teach' && b === 'edit' && c && parts.length === 3) return { page: 'Course Builder', editId: c };
   return null;
@@ -52,4 +58,4 @@ export const routeToHash = (route) => `#${routeToPath(route)}`;
 export const sameRoute = (a, b) => routeToHash(a) === routeToHash(b);
 
 // Breadcrumb / document title for a page.
-export const pageTitle = (page) => ({ 'Course Details': 'Course Details', Lesson: 'Learning Space', 'Quiz Result': 'Quiz Results', 'Course Builder': 'Course Builder' }[page] || page);
+export const pageTitle = (page) => ({ 'Course Details': 'Course Details', Lesson: 'Learning Space', 'Quiz Result': 'Quiz Results', 'Course Builder': 'Course Builder', Verify: 'Verify certificate' }[page] || page);

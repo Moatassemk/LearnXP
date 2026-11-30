@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchSession, registerAccount, signIn, signOutRequest, updateProfile, validateRegistration } from './auth.js';
+import { fetchSession, registerAccount, signIn, signOutRequest, toSessionUser, updateProfile, validateRegistration } from './auth.js';
 import { fakeState } from '../test/fakeApi.js';
 
 const good = { name: 'Alex Test', email: 'Alex@Example.com', password: 'secret123', confirmPassword: 'secret123' };
@@ -21,7 +21,7 @@ describe('registration rules', () => {
   it('accepts a valid account and normalises the email', async () => {
     const { user, error } = await registerAccount(good);
     expect(error).toBeUndefined();
-    expect(user).toEqual({ id: 'alex@example.com', name: 'Alex Test', email: 'alex@example.com', role: 'learner' });
+    expect(user).toEqual({ id: 'alex@example.com', name: 'Alex Test', email: 'alex@example.com', role: 'learner', extraTimePercent: 0, weeklyGoalLessons: 0, weeklyGoalXp: 0, emailVerified: false, premium: false, premiumUntil: null });
     expect(fakeState.users[0].email).toBe('alex@example.com');
   });
 
@@ -69,6 +69,15 @@ describe('sessions', () => {
   it('requires both fields before asking the server', async () => {
     const { error } = await signIn({ email: '', password: '' });
     expect(error).toMatch(/enter your email/i);
+  });
+
+  it('keeps moderator and recovery metadata from the server on the session', () => {
+    expect(toSessionUser({
+      id: 'mod@example.com', name: 'Mod', email: 'mod@example.com', role: 'admin',
+      emailVerified: true, premium: true, premiumUntil: '2030-01-01T00:00:00.000Z',
+    })).toMatchObject({
+      role: 'admin', emailVerified: true, premium: true, premiumUntil: '2030-01-01T00:00:00.000Z',
+    });
   });
 
   it('renames the account on the server', async () => {

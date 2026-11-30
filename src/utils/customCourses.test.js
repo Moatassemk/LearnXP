@@ -29,7 +29,7 @@ const apiCourse = () => ({
   description: 'Learn Python step by step.',
   objectives: ['Write a loop', 'Name a variable'],
   tags: ['python'],
-  settings: { passPercent: 60, shuffleQuiz: false },
+  settings: { passPercent: 60, shuffleQuiz: false, quizTimer: false },
   lessons: [
     { id: 'l1', title: 'Variables', minutes: 6, lead: 'Intro', sections: [{ heading: 'Overview', text: 'Body' }], code: '', lang: 'PY', key: 'k' },
     { id: 'l2', title: 'Loops', minutes: 8, lead: 'Intro', sections: [{ heading: 'Overview', text: 'Body' }], code: '', lang: 'PY', key: 'k' },

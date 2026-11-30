@@ -10,7 +10,7 @@ const isObjectId = (value) => typeof value === 'string' && /^[a-f0-9]{24}$/i.tes
 
 export async function courseTarget(courseId, user) {
   const bundled = bundledCourse(courseId);
-  if (bundled) return { ...bundled, awards: true };
+  if (bundled) return { ...bundled, awards: true, instructorId: null };
 
   const doc = isObjectId(courseId) ? await Course.findById(courseId) : null;
   const mine = doc && String(doc.instructor) === String(user._id);
@@ -22,9 +22,13 @@ export async function courseTarget(courseId, user) {
   return {
     id,
     key: id,
+    // Who may moderate this course's discussion. Bundled courses have no author, so they expose none.
+    instructorId: String(doc.instructor),
+    title: doc.title,
     quizId: `${id}-quiz`,
     lessonTitles: doc.lessons.map(lesson => lesson.title),
     passPercent: passPercentOf(doc.settings),
+    quizTimer: Boolean(doc.settings?.quizTimer),
     questions: doc.quiz.map(question => serializeQuestion(question, { withAnswers: true })),
     awards: doc.status === 'published',                            // the only other case here is the author's own draft
 

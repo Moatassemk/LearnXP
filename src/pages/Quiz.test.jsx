@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Quiz } from './Quiz.jsx';
 import { courses } from '../data/learningData.js';
 import { getContent } from '../data/courseContent.js';
-import { signInFake } from '../test/fakeApi.js';
+import { quizWindowMs } from '../utils/quizTiming.js';
+import { fakeState, signInFake } from '../test/fakeApi.js';
 
 const course = courses[0];                                   // React Fundamentals: 5 questions
 const questions = getContent(course).quiz;
@@ -77,6 +78,7 @@ describe('Quiz', () => {
 });
 
 describe('Quiz timer', () => {
+  const timedCourse = { ...course, settings: { passPercent: 60, shuffleQuiz: false, quizTimer: true } };
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-12T10:00:00Z')); });
   afterEach(() => { vi.useRealTimers(); });
   const hint = () => document.querySelector('.quiz-hint').textContent;
@@ -84,7 +86,7 @@ describe('Quiz timer', () => {
   const tick = (ms) => act(() => { vi.advanceTimersByTime(ms); });
 
   it('counts down in real time and locks the question at zero (the picked answer still counts)', async () => {
-    setup({ timerEnabled: true });
+    setup({ course: timedCourse });
     expect(hint()).toContain('30s left');
     tick(10_000); expect(hint()).toContain('20s left');
     fireEvent.click(options()[questions[0].correct]);                    // chosen but not yet submitted
@@ -94,7 +96,7 @@ describe('Quiz timer', () => {
   });
 
   it('says "Time’s up" when nothing was chosen, and counts the question as wrong', async () => {
-    const { finishQuiz } = setup({ timerEnabled: true });
+    const { finishQuiz } = setup({ course: timedCourse });
     tick(31_000); await flush(); expect(screen.getByRole('status').textContent).toContain('Time’s up');
     for (let i = 0; i < 5; i += 1) { if (i > 0) tick(31_000); await next(); }
     await flush();                                                     // the attempt is graded over the fake API
@@ -103,21 +105,50 @@ describe('Quiz timer', () => {
   }, 20000);
 
   it('a refresh does not give extra time', async () => {
-    const first = setup({ timerEnabled: true });
+    const first = setup({ course: timedCourse });
     tick(20_000); expect(hint()).toContain('10s left');
     first.unmount(); tick(5_000);
-    setup({ timerEnabled: true });
+    setup({ course: timedCourse });
     expect(secondsLeft()).toBeLessThanOrEqual(6);                        // ~5 s remain, not a fresh 30 s
   });
 
+  it('grades the selected answers when the attempt deadline passes', async () => {
+    const timed = {
+      ...course, id: 'timed-course', key: 'timed-course', quizId: 'timed-course-quiz',
+      settings: { passPercent: 60, shuffleQuiz: false, quizTimer: true },
+      content: getContent(course),
+    };
+    fakeState.courses.push({
+      id: timed.id, title: timed.title, slug: timed.id, status: 'published', version: 0,
+      settings: timed.settings, lessons: [{ title: 'Intro' }], instructor: { id: 'teacher@example.com' },
+      quiz: getContent(course).quiz.map((question, index) => ({ ...question, id: `${timed.id}-q${index + 1}` })),
+    });
+    const { finishQuiz } = setup({ course: timed });
+    await flush();
+    expect(screen.getByText(/Attempt time left/)).toBeTruthy();
+    fireEvent.click(options()[questions[0].correct]);
+
+    tick(quizWindowMs(questions.length) + 1_000); await flush(); await flush();
+    expect(finishQuiz).toHaveBeenCalledTimes(1);
+    expect(finishQuiz.mock.calls[0][0]).toMatchObject({ score: 1, total: 5 });
+    expect(finishQuiz.mock.calls[0][0].answerReview[0].isCorrect).toBe(true);
+  });
+
+  it('gives each question the account’s extra time', () => {
+    setup({ course: timedCourse, extraTimePercent: 50 });
+    expect(hint()).toContain('45s left');
+    tick(30_000);
+    expect(hint()).toContain('15s left');
+  });
+
   it('restarts the clock for every new question', async () => {
-    setup({ timerEnabled: true });
+    setup({ course: timedCourse });
     tick(12_000); await answer(0); tick(8_000); await next();
     expect(hint()).toContain('30s left');
   });
 
   it('has no countdown when the timer is off', () => {
-    setup({ timerEnabled: false }); tick(120_000);
+    setup(); tick(120_000);
     expect(hint()).not.toContain('left'); expect(primary().disabled).toBe(true);     // still waiting for an answer, nothing auto-locked
   });
 });

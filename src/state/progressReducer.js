@@ -31,6 +31,12 @@ export function progressReducer(state, action) {
     case 'toggleBookmark':
       return local(state, { ...progress, bookmarks: progress.bookmarks.includes(action.key) ? progress.bookmarks.filter(k => k !== action.key) : [...progress.bookmarks, action.key] });
 
+    case 'setTarget': {
+      const targets = { ...progress.targets };
+      if (action.date) targets[action.courseKey] = action.date; else delete targets[action.courseKey];
+      return local(state, { ...progress, targets });
+    }
+
     case 'markAchievementsSeen': {
       const earned = earnedKeys(progress);
       return earned.every(k => progress.seenAchievements.includes(k)) ? state : { ...state, progress: { ...progress, seenAchievements: earned }, source: 'external' };

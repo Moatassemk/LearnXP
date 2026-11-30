@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { CATEGORIES, COLORS, LEVELS, RESERVED_LESSON } from '../models/Course.js';
 import { limits } from '../config.js';
+import { CONFIDENCE_LEVELS } from '../../../src/utils/insightsRules.js';
 
 const text = (max, fallback = '') => z.string().max(max).default(fallback);
 const trimmed = (max, fallback = '') => z.string().trim().max(max).default(fallback);
@@ -21,6 +22,11 @@ export const loginSchema = z.object({
 });
 
 const sectionInput = z.object({ heading: trimmed(80), text: text(4000) });
+const mediaInput = z.object({
+  type: z.enum(['image', 'video', 'link']).default('link'),
+  url: z.string().trim().max(500).default(''),
+  title: trimmed(120),
+});
 const lessonInput = z.object({
   title: trimmed(80),
   minutes: z.coerce.number().int().min(1).max(120).default(5),
@@ -29,6 +35,7 @@ const lessonInput = z.object({
   code: text(6000),
   lang: trimmed(12, 'CODE'),
   key: text(300),
+  media: z.array(mediaInput).max(5).default([]),
   _id: z.string().optional(),
 });
 const questionInput = z.object({
@@ -51,6 +58,7 @@ export const courseInputSchema = z.object({
   settings: z.object({
     passPercent: z.coerce.number().int().min(50).max(100).default(60),
     shuffleQuiz: z.boolean().default(false),
+    quizTimer: z.boolean().default(false),
   }).default({}),
   lessons: z.array(lessonInput).max(limits.lessonsPerCourse).default([]),
   quiz: z.array(questionInput).max(limits.questionsPerCourse).default([]),
@@ -94,19 +102,33 @@ export function publishProblems(course) {
   return problems;
 }
 
-// A checklist the studio can render: one row per requirement, in reading order.
-export function readinessReport(course) {
-  const problems = publishProblems(course);
-  const has = (prefix) => problems.some(problem => problem.path === prefix || problem.path.startsWith(`${prefix}.`));
-  return [
-    { key: 'title', label: 'A descriptive title', ok: !has('title') },
-    { key: 'description', label: 'A description of at least 10 characters', ok: !has('description') },
-    { key: 'objectives', label: 'Learning objectives (recommended)', ok: course.objectives.filter(Boolean).length >= 2, recommended: true },
-    { key: 'lessons', label: `Lessons with content (${course.lessons.length} added)`, ok: !has('lessons') },
-    { key: 'quiz', label: `At least 3 quiz questions (${course.quiz.length} added)`, ok: !has('quiz') },
-    { key: 'explanation', label: 'An explanation after each quiz answer (recommended)', ok: course.quiz.every(question => filled(question.explanation)), recommended: true },
-  ];
-}
+export const preferencesSchema = z.object({
+  extraTimePercent: z.union([z.literal(0), z.literal(25), z.literal(50), z.literal(100)]).optional(),
+  weeklyGoalLessons: z.coerce.number().int().min(0).max(50).optional(),
+  weeklyGoalXp: z.coerce.number().int().min(0).max(20000).optional(),
+}).refine(value => Object.values(value).some(item => item !== undefined), { message: 'Choose at least one preference to update.' });
+
+export const passwordChangeSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter your current password.').max(limits.passwordMax),
+  newPassword: z.string().min(limits.passwordMin, `Use a password with at least ${limits.passwordMin} characters.`).max(limits.passwordMax),
+});
+
+export const accountDeleteSchema = z.object({
+  password: z.string().min(1, 'Enter your password to confirm.').max(limits.passwordMax),
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Please enter a valid email address.').max(limits.email),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(10).max(300),
+  password: z.string().min(limits.passwordMin, `Use a password with at least ${limits.passwordMin} characters.`).max(limits.passwordMax),
+});
+
+export const actionTokenSchema = z.object({
+  token: z.string().trim().min(10).max(300),
+});
 
 export const progressSchema = z.object({ progress: z.record(z.string(), z.unknown()) });
 
@@ -114,7 +136,20 @@ export const progressSchema = z.object({ progress: z.record(z.string(), z.unknow
 const selectedOption = z.number().nullable().optional().default(null);     // graded code rejects anything that is not a real option
 const questionId = z.string().trim().min(1).max(64);
 
-export const quizAnswerSchema = z.object({ questionId, selected: selectedOption });
+// Practice reviews an answer from a graded attempt, so it names only the question.
+export const quizReviewSchema = z.object({ questionId, selected: selectedOption });
+// A learner may also say how sure they were; it is recorded so the app can show how well their confidence matches
+// their results. It never changes the score.
+const confidence = z.enum(CONFIDENCE_LEVELS).nullish();
+const attemptId = z.string().trim().regex(/^[a-f0-9]{24}$/i, 'That quiz attempt is not valid.');
+
+// Instant feedback is only answered inside an open attempt, so the check names the attempt it belongs to. Practice
+// reviews a graded attempt instead and only sends the question.
+export const quizCheckSchema = z.object({ attemptId: attemptId.optional(), questionId, selected: selectedOption });
+
 export const quizAttemptSchema = z.object({
-  answers: z.array(z.object({ id: questionId, selected: selectedOption })).max(limits.questionsPerCourse).default([]),
+  attemptId,
+  answers: z.array(z.object({ id: questionId, selected: selectedOption, confidence })).max(limits.questionsPerCourse).default([]),
 });
+
+export const quizExpireSchema = z.object({ attemptId });

@@ -3,7 +3,7 @@ import { progressReducer, initialProgressState } from '../state/progressReducer.
 import { diffProgress } from '../state/progressEvents.js';
 import { normalizeProgress } from '../state/progressShape.js';
 import { KEYS, loadProgress, saveProgress, subscribeToStorage } from '../services/storage.js';
-import { fetchProgress, pushProgress, completeLessonRequest, clearProgress } from '../services/coursesApi.js';
+import { fetchProgress, pushProgress, completeLessonRequest, clearProgress, enrollCourse } from '../services/coursesApi.js';
 
 // A learner's progress. Lesson XP, quiz passes and course completion are awarded by the API; this hook adopts the
 // copy it sends back, keeps a local cache for instant (and offline) rendering, and manages the learner's own fields.
@@ -59,7 +59,14 @@ export function useProgress(userId, { courses, onEvents, onSaveError }) {
   useEffect(() => subscribeToStorage((key) => { if (key === KEYS.progress(userId) || key === null) dispatch({ type: 'replace', progress: loadProgress(userId) }); }), [userId]);
 
   const actions = useMemo(() => ({
-    enroll: (course) => dispatch({ type: 'enroll', course }),
+    enroll: async (course) => {
+      try {
+        await enrollCourse(course.id);
+        dispatch({ type: 'enroll', course });
+      } catch {
+        latest.current.onSaveError?.();
+      }
+    },
     completeLesson: async (course, lesson) => {
       try {
         const { progress } = await completeLessonRequest(course.id, lesson);
@@ -84,14 +91,24 @@ export function useProgress(userId, { courses, onEvents, onSaveError }) {
     setNote: (key, text) => dispatch({ type: 'setNote', key, text }),
     toggleBookmark: (key) => dispatch({ type: 'toggleBookmark', key }),
     toggleSave: (course) => dispatch({ type: 'toggleSave', courseId: course.id }),
+    // A finish date is one discrete decision, so it settles immediately: a lesson finished straight after setting it
+    // would otherwise adopt the server's older copy and drop the new date.
+    setTarget: (courseKey, date) => {
+      const targets = { ...stateRef.current.progress.targets };
+      if (date) targets[courseKey] = date; else delete targets[courseKey];
+      pushProgress({ ...stateRef.current.progress, targets }).catch(() => {});
+      dispatch({ type: 'setTarget', courseKey, date });
+    },
     markAchievementsSeen: () => dispatch({ type: 'markAchievementsSeen' }),
     importProgress: (progress) => dispatch({ type: 'import', progress }),
+    // Resolves true only once the account has actually been cleared, so the caller can tell the learner the truth.
     reset: async () => {
       try {
         const { progress } = await clearProgress();
         adopt(progress);
+        return true;
       } catch {
-        latest.current.onSaveError?.();
+        return false;
       }
     },
   }), [adopt]);

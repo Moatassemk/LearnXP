@@ -11,6 +11,7 @@ export function serializeLesson(lesson, index, category) {
     code: lesson.code,
     lang: lesson.lang,
     key: lesson.key,
+    media: (lesson.media || []).map(item => ({ type: item.type, url: item.url, title: item.title })),
     module: `LESSON ${index + 1} · ${String(category || 'COURSE').toUpperCase()}`,
   };
 }
@@ -46,7 +47,11 @@ export function serializeCourse(doc, { stats = null, includeContent = true, incl
     objectives: doc.objectives || [],
     tags: doc.tags || [],
     status: doc.status,
-    settings: { passPercent: doc.settings?.passPercent ?? 60, shuffleQuiz: Boolean(doc.settings?.shuffleQuiz) },
+    settings: {
+      passPercent: doc.settings?.passPercent ?? 60,
+      shuffleQuiz: Boolean(doc.settings?.shuffleQuiz),
+      quizTimer: Boolean(doc.settings?.quizTimer),
+    },
     version: doc.version,
     instructor: { id: String(doc.instructor), name: doc.instructorName },
     counts,

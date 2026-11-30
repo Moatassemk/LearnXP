@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, CornerDownLeft, LayoutDashboard, Map as MapIcon, Medal, Search, Settings, UserRound, Trophy, GraduationCap } from 'lucide-react';
+import { Bell, BookOpen, CornerDownLeft, LayoutDashboard, Map as MapIcon, Medal, Search, Settings, UserRound, Trophy, GraduationCap, MessagesSquare, Users, Sparkles } from 'lucide-react';
 import { courses as builtInCourses } from '../data/learningData.js';
 
 // A real jump-to-anything palette: courses, individual lessons and pages, driven entirely from the keyboard.
@@ -10,11 +10,16 @@ const PAGES = [
   { page: 'Learning Path', label: 'Learning path', icon: MapIcon },
   { page: 'Achievements', label: 'Achievements', icon: Trophy },
   { page: 'Leaderboard', label: 'Leaderboard', icon: Medal },
+  { page: 'Cohorts', label: 'Cohorts', icon: Users },
+  { page: 'Community', label: 'Community', icon: MessagesSquare },
+  { page: 'Chat', label: 'Live chat', icon: MessagesSquare },
+  { page: 'Premium', label: 'Premium', icon: Sparkles },
+  { page: 'Notifications', label: 'Notifications', icon: Bell },
   { page: 'Profile', label: 'Profile', icon: UserRound },
   { page: 'Settings', label: 'Settings', icon: Settings },
 ];
 
-export function searchAll(query, courses = [], { isInstructor = false, limit = 10 } = {}) {
+export function searchAll(query, courses = [], { isInstructor = false, limit = 20 } = {}) {
   const text = query.trim().toLowerCase();
   const match = (...values) => !text || values.join(' ').toLowerCase().includes(text);
   const hits = [];

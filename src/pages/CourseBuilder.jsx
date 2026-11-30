@@ -5,10 +5,13 @@ import {
 } from 'lucide-react';
 import { Progress } from '../components/Common.jsx';
 import {
-  emptyDraft, emptyLesson, emptyQuestion, emptySection, draftFromCourse, payloadFromDraft,
+  emptyDraft, emptyLesson, emptyMedia, emptyQuestion, emptySection, draftFromCourse, payloadFromDraft,
   validateCourse, readiness, LIMITS, CATEGORIES, LEVELS, COLORS,
 } from '../utils/customCourses.js';
 import { createCourse, saveCourse, publishCourse, unpublishCourse, deleteCourse, duplicateCourse } from '../services/coursesApi.js';
+import { createQuestionBank, listQuestionBanks } from '../services/questionBanks.js';
+import { draftQuestions } from '../services/ai.js';
+import { exportCourseFile, parseCourseFile } from '../utils/courseTransfer.js';
 
 const STEPS = [
   { id: 'details', label: 'Course details', hint: 'The promise you make to learners' },
@@ -59,12 +62,26 @@ export function CourseBuilder({ user, editingId, initialCourse, allCourses = [],
   const [conflict, setConflict] = useState(null);
   const [busy, setBusy] = useState(false);
   // Which cards are expanded. Kept out of the draft so opening a card is not an unsaved change.
+  const [banks, setBanks] = useState([]);
+  const [bankChoice, setBankChoice] = useState('');
+  const [bankTitle, setBankTitle] = useState('');
+  const [bankBusy, setBankBusy] = useState(false);
+  const [aiLesson, setAiLesson] = useState(() => draft.lessons[0]?.title || '');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const transferInput = useRef(null);
   const [openCards, setOpenCards] = useState(() => {
     const open = new Set();
     draft.lessons.forEach((lesson, index) => { if (index === 0 || !lesson.title.trim()) open.add(lesson.uid); });
     draft.quiz.forEach(question => { if (!question.question.trim()) open.add(question.uid); });
     return open;
   });
+
+  useEffect(() => {
+    let active = true;
+    listQuestionBanks().then(items => { if (active) setBanks(items); }).catch(() => { if (active) setBanks([]); });
+    return () => { active = false; };
+  }, []);
 
   const draftRef = useRef(draft);
   // Counts edits, so a save can tell whether the user typed while it was in flight (object identity would not survive
@@ -264,6 +281,83 @@ export function CourseBuilder({ user, editingId, initialCourse, allCourses = [],
     return { ...current, quiz };
   });
 
+  const draftWithAi = async () => {
+    const lessonTitle = aiLesson || draft.lessons.find(lesson => lesson.title.trim())?.title;
+    if (!lessonTitle) { setAiError('Give a lesson a title first, so the author knows what to read.'); return; }
+    setAiBusy(true); setAiError('');
+    try {
+      const saved = draftRef.current.id ? draftRef.current : await save({ silent: true });
+      if (!saved?.id) { setAiError('Save the course before drafting questions.'); return; }
+      const result = await draftQuestions(saved.id, lessonTitle, 3);
+      const additions = result.questions.map(question => ({ ...question, uid: makeUid() }));
+      update(current => ({ ...current, quiz: [...current.quiz, ...additions].slice(0, LIMITS.questions) }));
+      setOpenCards(previous => { const next = new Set(previous); additions.forEach(question => next.add(question.uid)); return next; });
+      push?.({ kind: 'info', text: `${additions.length} draft question${additions.length === 1 ? '' : 's'} added. Review them before publishing.` });
+    } catch (error) {
+      setAiError(error?.code === 'AI_SETUP' ? 'The AI author is not configured by the site owner yet.' : error?.message || 'The draft could not be generated right now.');
+    } finally { setAiBusy(false); }
+  };
+
+  const exportFile = () => {
+    const blob = new Blob([JSON.stringify(exportCourseFile(draft), null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(draft.title.trim() || 'learnxp-course').replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-').toLowerCase()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    push?.({ kind: 'info', text: 'Course exported. Keep the file as a backup or import it into another account.' });
+  };
+
+  const importFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (live) { setSaveError('Unpublish the course before importing a new version, so learners’ progress stays valid.'); return; }
+    if (file.size > 1_000_000) { setSaveError('That file is too large to be a LearnXP course.'); return; }
+    const result = parseCourseFile(await file.text());
+    if (result.error) { setSaveError(result.error); return; }
+    if (!window.confirm('Replace this draft’s title, lessons and quiz with the file? Your course address and draft history stay the same.')) return;
+    setSaveError(null);
+    const imported = result.draft;
+    update(current => ({
+      ...current,
+      title: imported.title, category: imported.category, level: imported.level, color: imported.color,
+      description: imported.description, objectives: imported.objectives, tags: imported.tags, settings: imported.settings,
+      lessons: imported.lessons.map(lesson => ({ ...lesson, id: undefined, uid: makeUid() })),
+      quiz: imported.quiz.map(question => ({ ...question, id: undefined, uid: makeUid() })),
+    }));
+    setOpenCards(new Set());
+    setStep('details');
+    push?.({ kind: 'info', text: 'Course imported. Review the content, then save.' });
+  };
+
+  const importFromBank = () => {
+    const bank = banks.find(item => item.id === bankChoice);
+    if (!bank?.questions.length) return;
+    const additions = bank.questions.map(question => ({ ...question, id: undefined, uid: makeUid(), options: [...question.options] }));
+    update(current => ({ ...current, quiz: [...current.quiz, ...additions].slice(0, LIMITS.questions) }));
+    setOpenCards(previous => new Set(previous));
+    push?.({ kind: 'info', text: `${additions.length} question${additions.length === 1 ? '' : 's'} imported into this course.` });
+  };
+
+  const saveCurrentAsBank = async () => {
+    const title = (bankTitle.trim() || `${draft.title || 'Course'} bank`).slice(0, 80);
+    if (title.length < 3) { setSaveError('Give the question bank a title first.'); return; }
+    const questions = draft.quiz.filter(question => question.question.trim()).map(({ question, options, correct, explanation, topic }) => ({ question, options, correct, explanation, topic }));
+    if (!questions.length) { setSaveError('Write at least one question before saving a bank.'); return; }
+    setBankBusy(true); setSaveError(null);
+    try {
+      const bank = await createQuestionBank({ title, description: `Questions from ${draft.title || 'this course'}`, questions });
+      setBanks(previous => [bank, ...previous]);
+      setBankChoice(bank.id);
+      setBankTitle('');
+      push?.({ kind: 'info', text: `Saved “${bank.title}” to your question banks.` });
+    } catch (error) { setSaveError(error?.message || 'Could not save the question bank.'); } finally { setBankBusy(false); }
+  };
+
   const lockedTitles = new Set(lockedLessonTitles);
 
   const savedLabel = saving ? 'Saving…' : saveError ? 'Save failed' : dirty ? 'Unsaved changes' : savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : live || draft.id ? 'All changes saved' : 'Not saved yet';
@@ -417,6 +511,19 @@ export function CourseBuilder({ user, editingId, initialCourse, allCourses = [],
                   <input id={`lesson-${index}-key`} value={lesson.key} maxLength={300} onChange={event => setLesson(index, { key: event.target.value })} placeholder="e.g. Embed bounded, co-read data; reference data that grows."/>
                 </Field>
               </div>
+
+              <div className="studio-media">
+                <div className="studio-subhead"><h4>Media &amp; resources</h4><span className="studio-hint">Images and video URLs, or links to extra reading.</span></div>
+                {(lesson.media || []).map((item, mediaIndex) => <div className="studio-media-row" key={mediaIndex}>
+                  <select aria-label={`Lesson ${index + 1} media ${mediaIndex + 1} type`} value={item.type} onChange={event => setLesson(index, { media: lesson.media.map((entry, i) => i === mediaIndex ? { ...entry, type: event.target.value } : entry) })}>
+                    <option value="link">Link</option><option value="image">Image</option><option value="video">Video</option>
+                  </select>
+                  <input aria-label={`Lesson ${index + 1} media ${mediaIndex + 1} URL`} value={item.url} maxLength={500} onChange={event => setLesson(index, { media: lesson.media.map((entry, i) => i === mediaIndex ? { ...entry, url: event.target.value } : entry) })} placeholder="https://…"/>
+                  <input aria-label={`Lesson ${index + 1} media ${mediaIndex + 1} title`} value={item.title} maxLength={120} onChange={event => setLesson(index, { media: lesson.media.map((entry, i) => i === mediaIndex ? { ...entry, title: event.target.value } : entry) })} placeholder="Title (optional)"/>
+                  <button type="button" className="icon-button" aria-label={`Remove lesson ${index + 1} media ${mediaIndex + 1}`} onClick={() => setLesson(index, { media: lesson.media.filter((_, i) => i !== mediaIndex) })}><Trash2 size={13}/></button>
+                </div>)}
+                {(lesson.media || []).length < 5 && <button type="button" className="text-button" onClick={() => setLesson(index, { media: [...(lesson.media || []), emptyMedia()] })}><Plus size={13}/> Add media</button>}
+              </div>
             </details>;
           })}
         </div>
@@ -425,9 +532,37 @@ export function CourseBuilder({ user, editingId, initialCourse, allCourses = [],
 
       {step === 'quiz' && <section className="panel studio-panel" aria-labelledby="s-quiz">
         <div className="studio-panel-head"><div><h2 id="s-quiz">Assessment</h2><p>Each correct answer gives 100 XP. A course needs at least three questions to go live.</p></div><span className="studio-count">{draft.quiz.length}/{LIMITS.questions}</span></div>
+        <div className="studio-ai-bar">
+          <Sparkles size={15}/>
+          <label>Draft questions from
+            <select aria-label="Lesson to draft questions from" value={aiLesson} onChange={event => setAiLesson(event.target.value)}>
+              <option value="">Choose a lesson…</option>
+              {draft.lessons.filter(lesson => lesson.title.trim()).map(lesson => <option key={lesson.uid} value={lesson.title}>{lesson.title}</option>)}
+            </select>
+          </label>
+          <button type="button" className="button button-secondary" onClick={draftWithAi} disabled={aiBusy || !draft.lessons.some(lesson => lesson.title.trim())}>{aiBusy ? 'Drafting…' : 'Draft with AI'}</button>
+          <small>Suggestions only — check every question before publishing.</small>
+        </div>
+        {aiError && <div className="studio-banner notice-error" role="alert">{aiError}</div>}
         <div className="studio-quiz-settings">
           <div className="studio-field"><div className="studio-label"><label htmlFor="pass-percent">Pass mark</label><span>{Math.max(1, Math.ceil((draft.quiz.length * draft.settings.passPercent) / 100))} of {draft.quiz.length} correct</span></div><input id="pass-percent" type="range" min={50} max={100} step={5} value={draft.settings.passPercent} onChange={event => update({ settings: { ...draft.settings, passPercent: Number(event.target.value) } })}/></div>
           <label className="studio-check"><input type="checkbox" checked={draft.settings.shuffleQuiz} onChange={event => update({ settings: { ...draft.settings, shuffleQuiz: event.target.checked } })}/> Shuffle question order for each attempt</label>
+          <label className="studio-check"><input type="checkbox" checked={draft.settings.quizTimer} onChange={event => update({ settings: { ...draft.settings, quizTimer: event.target.checked } })}/> Require timed attempts (30 seconds per question)</label>
+        </div>
+
+        <div className="studio-bank">
+          <div><h3>Question bank</h3><p>Reuse questions between courses without retyping them.</p></div>
+          <div className="studio-bank-row">
+            <select aria-label="Question bank" value={bankChoice} onChange={event => setBankChoice(event.target.value)}>
+              <option value="">Choose a saved bank…</option>
+              {banks.map(bank => <option key={bank.id} value={bank.id}>{bank.title} ({bank.questions.length})</option>)}
+            </select>
+            <button type="button" className="button button-secondary" onClick={importFromBank} disabled={!bankChoice || bankBusy}>Import questions</button>
+          </div>
+          <div className="studio-bank-row">
+            <input aria-label="Question bank title" value={bankTitle} maxLength={80} onChange={event => setBankTitle(event.target.value)} placeholder="New bank title…"/>
+            <button type="button" className="button button-secondary" onClick={saveCurrentAsBank} disabled={bankBusy}>{bankBusy ? 'Saving…' : 'Save current questions to a bank'}</button>
+          </div>
         </div>
 
         <div className="studio-lesson-list">
@@ -502,6 +637,9 @@ export function CourseBuilder({ user, editingId, initialCourse, allCourses = [],
           <div><h3>Course tools</h3><p>Duplicate this course to reuse the structure, or delete it for good.</p></div>
           <div className="studio-danger-actions">
             <button type="button" className="button button-secondary" onClick={doDuplicate} disabled={busy || !draft.id}><Copy size={14}/> Duplicate</button>
+            <button type="button" className="button button-secondary" onClick={exportFile}><ArrowDown size={14}/> Export course file</button>
+            <button type="button" className="button button-secondary" onClick={() => transferInput.current?.click()} disabled={busy || live} title={live ? 'Unpublish before importing a new version' : 'Import a course JSON file'}><ArrowUp size={14}/> Import course file</button>
+            <input ref={transferInput} type="file" accept="application/json,.json" hidden onChange={importFile}/>
             <button type="button" className="button button-danger" onClick={doDelete} disabled={busy}><Trash2 size={14}/> Delete course</button>
           </div>
         </div>

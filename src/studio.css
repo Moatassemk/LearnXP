@@ -91,6 +91,50 @@
 .studio-inline-stats span { display: inline-flex; align-items: center; gap: 5px; }
 .studio-inline-stats svg { color: #635bff; }
 
+.studio-media {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.studio-media-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.studio-media-row select { width: 82px; }
+.studio-media-row input { flex: 1; min-width: 130px; }
+.studio-bank {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafbff;
+}
+.studio-bank h3 {
+  margin: 0 0 3px;
+  font-size: 13px;
+}
+.studio-bank p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+.studio-bank-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.studio-bank-row select,
+.studio-bank-row input {
+  flex: 1;
+  min-width: 180px;
+}
 .studio-lesson-list { display: grid; gap: 10px; }
 .studio-card { border: 1px solid #e9ecf4; border-radius: 13px; background: #fff; overflow: hidden; }
 .studio-card[open] { border-color: #d9d5ff; box-shadow: 0 6px 18px #635bff0d; }

@@ -3,7 +3,7 @@ import { courses } from '../data/learningData.js';
 import { courseContent, getSyllabus, getLessonContent, FINAL_QUIZ } from '../data/courseContent.js';
 import {
   createEmptyProgress, normalizeProgress, getLevelInfo, getStreak, localDateKey, lessonKey,
-  getCourseProgress, buildExport, parseImport,
+  getCourseProgress, buildExport, parseImport, planPace,
 } from './progress.js';
 
 const react = courses[0];
@@ -34,6 +34,24 @@ describe('streak', () => {
   it('keeps the streak alive if today has no activity yet', () => expect(getStreak([day(-1), day(-2)], today)).toBe(2));
   it('breaks on a gap', () => expect(getStreak([day(0), day(-2)], today)).toBe(1));
   it('is 0 when the last activity is older than yesterday', () => expect(getStreak([day(-3)], today)).toBe(0));
+});
+
+describe('study plan pace', () => {
+  const today = new Date('2026-11-30T09:00:00');
+  it('turns the time left into a weekly pace', () => {
+    const pace = planPace(react, createEmptyProgress(), '2026-12-09', today);
+    expect(pace).toMatchObject({ remaining: 8, days: 9, perWeek: 7, overdue: false });
+    expect(pace.label).toContain('8 steps left');
+  });
+  it('flags a target that has passed', () => {
+    const pace = planPace(react, createEmptyProgress(), '2026-11-20', today);
+    expect(pace).toMatchObject({ overdue: true, perWeek: null });
+    expect(pace.label).toContain('10 days past');
+  });
+  it('is null without a target and complete when nothing is left', () => {
+    expect(planPace(react, createEmptyProgress(), '', today)).toBeNull();
+    expect(planPace(react, finished(react), '2026-12-09', today).label).toBe('Course complete — target reached.');
+  });
 });
 
 describe('course progress', () => {

@@ -1,6 +1,7 @@
 // Server-side quiz grading. The answer key never leaves the server for learners: the client sends the choices it
 // collected and gets back only the verdict, the right option and the explanation.
 import { DEFAULT_PASS_PERCENT } from './points.js';
+import { CONFIDENCE_LEVELS } from '../../../src/utils/insightsRules.js';
 
 export const passPercentOf = (settings) => {
   const value = Number(settings?.passPercent);
@@ -23,11 +24,12 @@ export function gradeQuestion(questions, questionId, selected) {
 export function gradeAttempt(questions, answers = [], passPercent = DEFAULT_PASS_PERCENT) {
   const submitted = new Map();
   for (const answer of answers) {
-    if (answer && typeof answer.id === 'string' && !submitted.has(answer.id)) submitted.set(answer.id, answer.selected);
+    if (answer && typeof answer.id === 'string' && !submitted.has(answer.id)) submitted.set(answer.id, answer);
   }
 
   const answerReview = questions.map(question => {
-    const choice = validChoice(submitted.get(question.id), question.options.length);
+    const answer = submitted.get(question.id);
+    const choice = validChoice(answer?.selected, question.options.length);
     return {
       topic: topicOf(question),
       question: question.question,
@@ -35,6 +37,7 @@ export function gradeAttempt(questions, answers = [], passPercent = DEFAULT_PASS
       correct: question.correct,
       explanation: question.explanation || '',
       isCorrect: choice !== null && choice === question.correct,
+      confidence: CONFIDENCE_LEVELS.includes(answer?.confidence) ? answer.confidence : null,
     };
   });
 

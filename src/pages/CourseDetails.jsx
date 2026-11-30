@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Zap, Clock3, Check, ArrowRight, Play, Award, Star, Trash2, Bookmark, BookmarkCheck } from 'lucide-react';
+import { BookOpen, Zap, Clock3, Check, ArrowRight, Play, Award, Star, Trash2, Bookmark, BookmarkCheck, Timer, CalendarClock } from 'lucide-react';
 import { Progress } from '../components/Common.jsx';
 import { FINAL_QUIZ, getSyllabus, getCourseMinutes, getContent } from '../data/courseContent.js';
-import { getCourseProgress, quizPassed, lessonKey, isEnrolled, getPassScore, passPercentFor } from '../utils/progress.js';
+import { getCourseProgress, quizPassed, lessonKey, isEnrolled, getPassScore, passPercentFor, QUIZ_SECONDS, localDateKey, planPace } from '../utils/progress.js';
 import { fetchReviews, saveReview, deleteReview } from '../services/reviews.js';
 
 const formatMinutes = (total) => (total >= 60 ? `${Math.floor(total / 60)}h ${total % 60}m` : `${total}m`);
@@ -12,7 +12,7 @@ const Stars = ({ value, size = 15 }) => <span className="stars" aria-hidden="tru
   {[1, 2, 3, 4, 5].map(n => <Star key={n} size={size} className={n <= Math.round(value) ? 'star-on' : 'star-off'} fill={n <= Math.round(value) ? 'currentColor' : 'none'}/>)}
 </span>;
 
-export function CourseDetails({ course, go, startLearning, progress, onEnroll = () => {}, onToggleSave = () => {} }) {
+export function CourseDetails({ course, go, startLearning, progress, onEnroll = () => {}, onToggleSave = () => {}, onSetTarget = () => {} }) {
   const syllabus = getSyllabus(course);
   const isDone = (lesson) => (lesson === FINAL_QUIZ ? quizPassed(course, progress) : progress.completedLessons.includes(lessonKey(course.key, lesson)));
   const completedCount = course.lessonTitles.filter(isDone).length;
@@ -20,7 +20,10 @@ export function CourseDetails({ course, go, startLearning, progress, onEnroll = 
   const percent = getCourseProgress(course, progress);
   const enrolled = isEnrolled(course, progress);
   const passScore = getPassScore(getContent(course).quiz.length, passPercentFor(course));
+  const timedQuiz = Boolean(course.settings?.quizTimer);
   const nextLesson = syllabus.find(lesson => !isDone(lesson)) || FINAL_QUIZ;
+  const target = progress.targets?.[course.key] || '';
+  const pace = planPace(course, progress, target);
 
   // ---- reviews ----
   const [reviews, setReviews] = useState({ summary: { count: 0, average: null }, reviews: [], mine: null });
@@ -90,6 +93,16 @@ export function CourseDetails({ course, go, startLearning, progress, onEnroll = 
     <div className="panel syllabus-panel">
       <div className="section-header"><div><h2>Course syllabus</h2><p>Your progress updates when you complete a lesson or pass the final quiz.</p></div><span className="syllabus-progress">{percent}% complete</span></div>
       <Progress value={percent}/>
+      {timedQuiz && <div className="timed-quiz-note" role="note">
+        <Timer size={16}/>
+        <span><strong>Timed final quiz.</strong> You get {QUIZ_SECONDS} seconds per question. The countdown starts when you open the quiz.</span>
+      </div>}
+      <div className="study-plan-panel">
+        <label className="study-plan-label" htmlFor="course-target"><CalendarClock size={16}/><strong>Finish by</strong></label>
+        <input id="course-target" type="date" value={target} min={localDateKey()} onChange={event => onSetTarget(course.key, event.target.value)}/>
+        {target && <button type="button" className="text-button" onClick={() => onSetTarget(course.key, '')}>Clear target</button>}
+        <span className={`study-plan-pace ${pace?.overdue ? 'plan-overdue' : ''}`}>{pace ? pace.label : 'Set a date and LearnXP works out the weekly pace for you.'}</span>
+      </div>
       <div className="lesson-list">
         {syllabus.map((lesson, index) => {
           const done = isDone(lesson);
