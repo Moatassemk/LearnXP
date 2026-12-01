@@ -374,12 +374,17 @@ Failures share this shape:
 npm test                    # 403 client tests in 65 files (jsdom + in-memory API double)
 npm run test:api            # 138 API tests in 26 files (Vitest + Supertest against MongoDB)
 npm run lint                # client ESLint
-cd server && npx eslint src test
+npm run lint:api            # API ESLint
 npm run build               # production build
 ```
 
 The API tests create their own throwaway database per test file and drop it afterwards. `MONGO_URI_TEST` can point
 them at a different MongoDB host. They never use the development database.
+
+Continuous integration runs on every pull request and every push to `main` from
+`.github/workflows/ci.yml`. The client job installs, tests, lints and builds the app. The API job starts a disposable
+MongoDB 7 service, installs both lockfiles, runs the API lint and then the API tests. No provider credentials are
+required.
 
 ---
 
