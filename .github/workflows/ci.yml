@@ -43,7 +43,6 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      NODE_ENV: test
       MONGO_URI_TEST: mongodb://127.0.0.1:27017/learnxp_ci
     steps:
       - uses: actions/checkout@v4
@@ -58,3 +57,5 @@ jobs:
       - run: npm ci --prefix server
       - run: npm run lint:api
       - run: npm run test:api
+        env:
+          NODE_ENV: test

@@ -371,7 +371,7 @@ Failures share this shape:
 ## Tests and checks
 
 ```bash
-npm test                    # 403 client tests in 65 files (jsdom + in-memory API double)
+npm test                    # 265 client tests in 39 files (jsdom + in-memory API double)
 npm run test:api            # 138 API tests in 26 files (Vitest + Supertest against MongoDB)
 npm run lint                # client ESLint
 npm run lint:api            # API ESLint
