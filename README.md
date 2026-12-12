@@ -111,6 +111,11 @@ Production is <https://learnxp-khaki.vercel.app>. The Vercel project deploys the
 is what ships. One serverless function (`api/index.js`) runs the Express app; `vercel.json` sends `/api/*` to it and
 keeps client routes on `index.html`.
 
+**Current state:** Production has a database. `MONGO_URI` points at an Atlas M0 cluster (database `learnxp`,
+database user `learnxp`), the demo data is seeded, and the production deployment was rebuilt after the variable was
+set. Sign-in with the demo accounts below works on the live URL. Preview deployments still have no `MONGO_URI`, so
+they answer `503` on data routes.
+
 **Without a database, the URL is a working shell, not a working app.** MongoDB is a separate service and the
 repository default points at `mongodb://127.0.0.1:27017/learnxp`, which only exists on a developer machine. In that
 state:
@@ -121,9 +126,10 @@ state:
 | `/api/health` | `200` with `"database":"disconnected"` |
 | `/api/courses`, sign-in, sign-up, any data route | `503` with `DB_UNAVAILABLE` |
 
-So no account can be created and no course can be listed until a reachable MongoDB URI is set. To give the
+So no account can be created and no course can be listed until a reachable MongoDB URI is set. To give another
 deployment a database, add `MONGO_URI` in Vercel → Project → Settings → Environment Variables (a free Atlas M0
-cluster works), redeploy, then run `MONGO_URI=<same-uri> npm run seed` once to create the demo accounts.
+cluster works), allow `0.0.0.0/0` in the Atlas IP access list (serverless functions have no fixed IP), redeploy, then
+run `MONGO_URI=<same-uri> npm run seed` once to create the demo accounts.
 
 **Run the full app locally** (no Vercel, no hosted database needed):
 
