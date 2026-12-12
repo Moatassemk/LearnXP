@@ -113,8 +113,8 @@ keeps client routes on `index.html`.
 
 **Current state:** Production has a database. `MONGO_URI` points at an Atlas M0 cluster (database `learnxp`,
 database user `learnxp`), the demo data is seeded, and the production deployment was rebuilt after the variable was
-set. Sign-in with the demo accounts below works on the live URL. Preview deployments still have no `MONGO_URI`, so
-they answer `503` on data routes.
+set. Sign-in with the demo accounts below works on the live URL, and Preview deployments carry the same database
+settings, so they answer data routes too.
 
 **Without a database, the URL is a working shell, not a working app.** MongoDB is a separate service and the
 repository default points at `mongodb://127.0.0.1:27017/learnxp`, which only exists on a developer machine. In that
