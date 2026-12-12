@@ -105,6 +105,44 @@ Before going live:
 
 For more than one API instance, chat needs a shared message bus; see **Known limitations**.
 
+### Deployed URL on Vercel
+
+Production is <https://learnxp-khaki.vercel.app>. The Vercel project deploys the `main` branch, so a push to `main`
+is what ships. One serverless function (`api/index.js`) runs the Express app; `vercel.json` sends `/api/*` to it and
+keeps client routes on `index.html`.
+
+**Without a database, the URL is a working shell, not a working app.** MongoDB is a separate service and the
+repository default points at `mongodb://127.0.0.1:27017/learnxp`, which only exists on a developer machine. In that
+state:
+
+| Request | What you get |
+| --- | --- |
+| `/`, `/courses`, `/settings`, any client route | The React app loads and renders |
+| `/api/health` | `200` with `"database":"disconnected"` |
+| `/api/courses`, sign-in, sign-up, any data route | `503` with `DB_UNAVAILABLE` |
+
+So no account can be created and no course can be listed until a reachable MongoDB URI is set. To give the
+deployment a database, add `MONGO_URI` in Vercel → Project → Settings → Environment Variables (a free Atlas M0
+cluster works), redeploy, then run `MONGO_URI=<same-uri> npm run seed` once to create the demo accounts.
+
+**Run the full app locally** (no Vercel, no hosted database needed):
+
+```bash
+# terminal 1 — database and API
+cd server
+cp .env.example .env          # keep the default local MONGO_URI
+npm install
+npm run seed                  # demo teacher, learner and one published course
+npm run dev                   # http://127.0.0.1:4000
+
+# terminal 2 — web app
+npm install                   # from the project root
+npm run dev                   # http://127.0.0.1:5173
+```
+
+`npm run api` and `npm run seed` from the root do the same two server steps. Local sign-in uses
+`teacher@learnxp.dev` / `Teach1234` and `learner@learnxp.dev` / `Learn1234`.
+
 ---
 
 ## Configuration
